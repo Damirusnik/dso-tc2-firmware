@@ -8,5 +8,6 @@
     make -C tester
     ~/projects/swd-venv/bin/python tester/run_ram.py          # проверить и запустить
     ~/projects/swd-venv/bin/python tester/run_ram.py --check  # только прочитать состояние
+    ~/projects/swd-venv/bin/python tester/run_ram.py --test 5  # пять измерений с ноутбука, числа в терминал
 
 Прибор должен быть в режиме тестера с готовым результатом на экране.

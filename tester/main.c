@@ -1,20 +1,7 @@
 /* DSO-TC2 tester MCU (MM32F103RET6), runs from RAM on top of the state left by the
  * vendor firmware: clocks, SPI3, pin modes and the backlight are already set up. */
-#include <stdint.h>
+#include "hw.h"
 #include "font.h"
-
-#define REG(a) (*(volatile uint32_t *)(a))
-#define GPIOA 0x48000000u
-#define GPIOB 0x48000400u
-#define GPIOC 0x48000800u
-#define IDR(p) REG((p) + 0x08)
-#define BSRR(p) REG((p) + 0x10)
-#define SPI3_TX REG(0x40003C00)
-#define SPI3_STAT REG(0x40003C08) /* bit 0: all sent, bit 2: TX full */
-#define IWDG_KR REG(0x40003000)
-#define CYCCNT REG(0xE0001004)
-#define AIRCR REG(0xE000ED0C)
-#define MHZ 96u
 
 extern uint32_t bss_start, bss_end, stack_top;
 void start(void);
@@ -25,12 +12,10 @@ void irq(void);
 #define VECTORS 84
 __attribute__((section(".vectors"), used)) struct {
     void *vec[VECTORS];
-    volatile uint32_t magic, loops, presses, last, fault, ipsr, cfsr, hfsr, bfar, stack[8];
+    volatile uint32_t magic, loops, tests, cmd, fault, ipsr, cfsr, hfsr, bfar, stack[8];
 } head = {{&stack_top, start, fault, fault, fault, fault, fault,
     /* a vendor interrupt already on its way when the core was stopped ends here */
     [7 ... VECTORS - 1] = irq}, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0}};
-
-static void feed(void) { IWDG_KR = 0xAAAA; }
 
 __attribute__((used, noreturn)) void fault_c(uint32_t *sp) {
     uint32_t n;
@@ -48,11 +33,6 @@ __attribute__((naked, used)) void irq(void) { __asm volatile("bx lr\n"); }
 
 __attribute__((naked, used)) void fault(void) {
     __asm volatile("mrs r0, msp\n b fault_c\n");
-}
-
-static void delay_us(uint32_t us) {
-    uint32_t t = CYCCNT;
-    while (CYCCNT - t < us * MHZ) {}
 }
 
 /* ---- screen: frames in the format the vendor CH32 understands ---- */
@@ -101,26 +81,53 @@ static uint32_t buttons(void) {
     return (b >> 13 & 7) | (c >> 8 & 3) << 3 | (a >> 8 & 1) << 5;
 }
 
-static const char *const NAME[6] = {"POWER", "OK", "MENU", "UP", "DOWN", "TEST"};
-
-static void number(char *s, uint32_t v) {
+/* ---- numbers ---- */
+static char *digits(char *s, uint32_t v, uint32_t min) {
     char t[10];
     uint32_t n = 0;
-    do t[n++] = '0' + v % 10; while (v /= 10);
+    do t[n++] = '0' + v % 10; while ((v /= 10) || n < min);
     while (n) *s++ = t[--n];
-    *s = 0;
+    return s;
 }
 
-static void draw(uint32_t b) {
-    const char *name = "жду кнопку";
-    char num[12];
-    for (uint32_t i = 0; i < 6; i++) if (b >> i & 1) name = NAME[i];
-    number(num, head.presses);
+static void ohms(char *s, float r) {
+    const char *unit = " Ом";
+    if (r >= 999950) { r /= 1e6f; unit = " МОм"; }
+    else if (r >= 999.95f) { r /= 1e3f; unit = " кОм"; }
+    uint32_t dec = r < 10 && unit[1] != 'О' ? 3 : r < 100 ? 2 : 1, k = 1;
+    for (uint32_t i = 0; i < dec; i++) k *= 10;
+    uint32_t v = r * k + 0.5f;
+    s = digits(s, v / k, 1);
+    *s++ = '.';
+    s = digits(s, v % k, dec);
+    while ((*s++ = *unit++)) {}
+}
+
+static void show(void) {
+    static const char *const MSG[3] = {"Не резистор", "Ошибка АЦП", "Деталь заряжена"};
     begin();
-    text(56, 48, 0x07E0, "Свой код MM32");
-    text(80, 84, 0xFFFF, name);
-    text(80, 118, 0xFFE0, num);
+    if (result.error || !result.count) {
+        text(40, 80, 0xFFE0, MSG[result.error]);
+    } else {
+        text(96, 44, 0x07E0, "Резистор");
+        for (uint32_t i = 0; i < result.count && i < 2; i++) {
+            char s[24] = "1-1 ";
+            s[0] += result.r[i].a;
+            s[2] += result.r[i].b;
+            ohms(s + 4, result.r[i].ohm);
+            text(48, 80 + 34 * i, 0xFFFF, s);
+        }
+    }
     send(0x02);
+}
+
+static void test(void) {
+    begin();
+    text(96, 80, 0xFFFF, "Измеряю");
+    send(0x02);
+    measure();
+    show();
+    head.tests++;
 }
 
 __attribute__((naked, used)) void start(void) {
@@ -133,7 +140,10 @@ __attribute__((used, noreturn)) void run(void) {
     REG(0xE000EDFC) |= 1u << 24; /* cycle counter on */
     REG(0xE0001000) |= 1;
     head.magic = 0x7C2A55ED;
-    draw(0);
+    begin();
+    text(56, 48, 0x07E0, "Свой код MM32");
+    text(56, 84, 0xFFFF, "Нажми TEST");
+    send(0x02);
     uint32_t old = buttons();
     for (;;) {
         feed();
@@ -142,13 +152,13 @@ __attribute__((used, noreturn)) void run(void) {
         uint32_t b = buttons();
         uint32_t down = b & ~old;
         old = b;
-        if (!down) continue;
         if (down & B_POWER) {
             AIRCR = 0x05FA0004; /* back to the vendor firmware */
             for (;;) {}
         }
-        head.presses++;
-        head.last = down;
-        draw(down);
+        if (down & B_TEST || head.cmd) {
+            head.cmd = 0; /* set over SWD by run_ram.py --test */
+            test();
+        }
     }
 }
