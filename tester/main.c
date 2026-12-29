@@ -37,7 +37,7 @@ __attribute__((naked, used)) void fault(void) {
 
 /* ---- screen: frames in the format the vendor CH32 understands ---- */
 static uint8_t frame[3200];
-static uint32_t len, objects;
+static uint32_t len, objects, sent;
 
 static void put8(uint32_t v) { if (len < sizeof frame) frame[len++] = v; }
 static void put16(uint32_t v) { put8(v >> 8 & 255); put8(v & 255); }
@@ -62,6 +62,9 @@ static void send(uint32_t code) {
     frame[0] = code;
     frame[1] = (len - 3) >> 8;
     frame[2] = (len - 3) & 255;
+    /* A frame that arrives while the CH32 still draws the last one freezes the screen
+     * until the device is restarted (seen 2026-12-29). */
+    while (CYCCNT - sent < 700000 * MHZ) feed();
     BSRR(GPIOA) = 1u << 31; /* CS = PA15 low */
     delay_us(2);
     for (uint32_t i = 0; i < len; i++) {
@@ -71,6 +74,7 @@ static void send(uint32_t code) {
     while (!(SPI3_STAT & 1)) {}
     delay_us(60); /* the last byte takes 17 us to leave */
     BSRR(GPIOA) = 1u << 15;
+    sent = CYCCNT;
 }
 
 /* ---- buttons, active low ---- */
@@ -104,8 +108,11 @@ static void ohms(char *s, float r) {
 }
 
 static void show(void) {
+    char num[12] = "N";
     static const char *const MSG[3] = {"Не резистор", "Ошибка АЦП", "Деталь заряжена"};
     begin();
+    *digits(num + 1, head.tests + 1, 1) = 0; /* a frozen screen shows an old number */
+    text(232, 44, 0xFFE0, num);
     if (result.error || !result.count) {
         text(40, 80, 0xFFE0, MSG[result.error]);
     } else {
@@ -139,6 +146,7 @@ __attribute__((used, noreturn)) void run(void) {
     feed();
     REG(0xE000EDFC) |= 1u << 24; /* cycle counter on */
     REG(0xE0001000) |= 1;
+    sent = CYCCNT;
     head.magic = 0x7C2A55ED;
     begin();
     text(56, 48, 0x07E0, "Свой код MM32");
