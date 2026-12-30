@@ -3,6 +3,8 @@
 Work in progress on the FNIRSI DSO-TC2, a pocket oscilloscope and component tester. Unofficial, not
 affiliated with FNIRSI.
 
+**[Open the interactive board map](https://damirusnik.github.io/dso-tc2-firmware/hardware/)**
+
 - [`hardware/`](hardware/) — interactive board map, KiCad schematic, board and 3D model, all measurements
 - `tester/` — own program for the tester MCU, an MM32F103RET6
 

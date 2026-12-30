@@ -5,13 +5,15 @@ tester, buttons and power, CH32F103C8T6 for the scope and the display. Made from
 multimeter probing of **one unit** in December 2026. Unofficial, not affiliated with FNIRSI. Other board
 revisions may differ.
 
+**[Open the interactive map in the browser](https://damirusnik.github.io/dso-tc2-firmware/hardware/)**
+
 <img src="3d-front.png" width="45%" alt="3D view, front"> <img src="3d-back.png" width="45%" alt="3D view, back">
 
 ## What is here
 
 | File | What it is |
 |---|---|
-| `index.html` | Interactive map: photos, parts, pins, traces, all measurements. Open it in a browser, it needs `front.jpg` and `back.jpg` next to it |
+| `index.html` | Interactive map: photos, parts, pins, traces, all measurements. To use it offline, open it in a browser; it needs `front.jpg` and `back.jpg` next to it |
 | `schematic.pdf` | The schematic as PDF |
 | `dso-tc2.kicad_pro` | KiCad 9 project: schematic (7 sheets), board, 3D view |
 | `dso-tc2.pretty/`, `models/`, `dso-tc2.kicad_sym` | Own footprints, 3D models and symbols |
