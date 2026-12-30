@@ -59,3 +59,7 @@ The build stops if the netlist of the schematic differs from `board.py`.
 
 Marked "from the nor24o map": [nor24o/DSO-TC2-Custom-ROM](https://github.com/nor24o/DSO-TC2-Custom-ROM).
 Standard footprints come from the KiCad libraries.
+
+## License
+
+Map, photos, KiCad files and 3D models: [CC BY-SA 4.0](LICENSE). The generators (`*.py`, `template.html`): [MIT](../LICENSE).

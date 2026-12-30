@@ -24,3 +24,8 @@ The device has to be in tester mode with a finished result on the screen.
 
 **Careful.** Do not erase the flash or change its read protection: the stock firmware would be lost, and we
 know of no copy of it. PC4 of the MM32 switches on 28 V for the Zener test.
+
+## License
+
+Code (`tester/` and the Python and HTML sources in `hardware/`): [MIT](LICENSE). Board map, photos and KiCad files in
+`hardware/`: [CC BY-SA 4.0](hardware/LICENSE).
