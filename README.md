@@ -6,6 +6,8 @@ affiliated with FNIRSI.
 **[Open the interactive board map](https://damirusnik.github.io/dso-tc2-firmware/hardware/)**
 
 - [`hardware/`](hardware/) — interactive board map, KiCad schematic, board and 3D model, all measurements
+- **[Finding: the trimmer `CT1` is not connected on our unit, one jumper fixes it](hardware/README.md#finding-the-trimmer-ct1-is-not-connected-one-jumper-fixes-it)**
+  and raises the scope bandwidth at 2 V/div from about 250 to 350 kHz
 - `tester/` — own program for the tester MCU, an MM32F103RET6
 
 ## tester/

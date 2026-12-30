@@ -111,7 +111,7 @@ sot("MT3608_2", 3183, 4722, [(1, 3235, 4642), (2, 3183, 4642), (3, 3133, 4642), 
 part("K1", "K", 560, 1430, [(8, 790, 1273, 50, 50, ""), (7, 790, 1392, 50, 50, ""), (6, 790, 1508, 50, 50, ""),
      (5, 790, 1682, 50, 50, "coil?"), (1, 375, 1273, 50, 50, ""), (2, 375, 1392, 50, 50, ""), (3, 375, 1508, 50, 50, ""),
      (4, 375, 1682, 50, 50, "coil?")], "HFD4/5-S", "Input attenuator relay, marked J1 on the board. The left row is almost hidden under "
-     "the body. Pin numbering is ours.", box=(350, 560), own=True)
+     "the body. At rest the follower input sits on the direct path (pins 6 and 7), energized probably on pin 8, the ÷50 tap. Pin numbering is ours.", box=(350, 560), own=True)
 part("SW1", "U", 1268, 830, [(1, 1110, 770, 70, 50, ""), (2, 1110, 902, 70, 50, ""), (3, 1435, 902, 70, 50, ""),
      (4, 1435, 782, 70, 50, "")], "AC/DC switch", "Four pins, marking unreadable, probably an opto-relay. The two left pins sit across the big "
      "input capacitor C201 (probed). Pin numbering is ours.", box=(210, 190), own=True)
@@ -139,7 +139,7 @@ for id, cx, t in (("J_SCOPE", 1290, "scope input"), ("J_GEN", 2095, "generator?"
          "The center contact is the middle one of five solder joints on the back." + ("" if id == "J_SCOPE" else " Purpose from the nor24o map."), side="T", box=(330, 330), own=True)
 part("IR1", "U", 455, 2110, [(1, 325, 2110, 80, 80, ""), (2, 455, 2110, 80, 80, ""), (3, 590, 2110, 90, 90, "output?")], "IR receiver",
      "Sits on the back, leads visible from both sides. Marked OGQ1 on the board.", side="T", box=(360, 110), own=True)
-part("CT1", "C", 529, 956, [(1, 395, 970, 80, 80, ""), (2, 735, 970, 80, 80, "")], "trimmer", "Trimmer capacitor on the back. Its circuit is not traced. Turning it did not change the reading at 800 kHz, 2 V/div (tested 2026-12-30).",
+part("CT1", "C", 529, 956, [(1, 395, 970, 80, 80, ""), (2, 735, 970, 80, 80, "")], "trimmer", "Trimmer capacitor on the back. Meant to compensate the ÷50 divider: C5 → CT1 → C9. On our unit the node CT1.1 / C9.2 is not connected to the divider tap K1.8, so turning it did nothing. With a jumper C9.2 – K1.8 it works (tested 2026-12-31).",
      side="B", box=(330, 330))
 part("LED1", "D", 446, 1315, [(1, 405, 1212, 40, 50, ""), (2, 487, 1212, 40, 50, ""), (3, 487, 1425, 40, 50, ""), (4, 405, 1425, 40, 50, "")],
      "LED", "", side="B", box=(170, 200))
@@ -180,7 +180,9 @@ C18 1335 4615 h|C213 1965 4352 h|C35 1800 4500 v 0805|C14 1908 4500 v 0805|C214 
 C49 2440 4945 h 0805|C41 2440 5050 h 0805|C218 2430 5225 v 0805|C219 2545 5230 v|C220 3390 5230 v|C221 3170 4465 h|C45 3555 4840 v 0805|C48 3655 4820 v
 C54 3800 4390 h|C59 3795 4770 h|C53 3795 4860 h|C1 2782 765 v|C3 3055 765 v""".replace("\n", "|").split("|"):
     r, x, y, o, *s = a.split()
-    n = {"C8": "The label on the board reads as C8 or CS.",
+    n = {"C8": "The label on the board reads as C8 or CS. 602 pF in circuit. Lead 1 is C201.2; lead 2 reads 508 kΩ to it, like the follower input, so it probably bridges the 510 kΩ resistor.",
+         "C5": "141 pF in circuit. Upper arm of the ÷50 compensation, in series with CT1.",
+         "C9": "585 pF in circuit. Lower arm of the ÷50 compensation. Lead 2 should be tied to the divider tap K1.8, on our unit it is not.",
          "C201": "AC coupling capacitor of the scope input, SW1 shorts it in DC mode.",
          "C202": "Capacitor at the ADC input: lead 1 to PA0/PA1 and R7, lead 2 to GND (probed 2026-12-30). Forms a low-pass filter with R7. Capacitance unknown. Removing it did not change the bandwidth (tested 2026-12-30)."}.get(r, "")
     two(r, int(x), int(y), o, "", n, own=int(r[1:]) > 200, size=(s or ["0603"])[0])
@@ -212,7 +214,7 @@ part("CP3", "C", 1725, 5150, [(1, 1725, 5030, 130, 60, ""), (2, 1725, 5290, 130,
 # ---------- transistors ----------
 Yn = "Marked Y1, looks like an SS8050. Purpose unknown, typical pinout."
 B = {1: "base?", 2: "emitter?", 3: "collector?"}
-sot("Q201", 985, 1290, [(1, 1035, 1218), (2, 925, 1218), (3, 975, 1368)], "?", "Transistor next to the relay and the TL084.", True)
+sot("Q201", 985, 1290, [(1, 1035, 1218), (2, 925, 1218), (3, 975, 1368)], "?", "SOT-23 next to the relay and the TL084. A trace runs from pin 3 to K1.7, which is the follower input, so it may be a clamp (dual diode) and not a transistor. Not probed.", True)
 sot("Q202", 595, 1840, [(1, 545, 1932), (2, 650, 1932), (3, 600, 1780)], "Y1", "Drives the relay coil. Typical pinout.", True, names=B)
 for i, (cx, cy, pts) in enumerate((((390, 3200), 0, ((450, 3125), (350, 3125), (398, 3272))), ((670, 3200), 0, ((730, 3125), (625, 3125), (680, 3280))),
         ((950, 3200), 0, ((1015, 3125), (915, 3125), (960, 3280))), ((1160, 3100), 0, ((1112, 3180), (1212, 3185), (1160, 3035))),
@@ -245,7 +247,7 @@ def fan(px, vx, by, ty):
     return [("F", _((px, 1950), (px, 1835), (vx, by), (vx, ty), (3110, ty - (3110 - vx) * .85)))]
 
 
-net("GND", "doc", "SWD_CH32.GND SWD_MM32.GND CH32.8 CH32.23 CH32.35 CH32.47 MM32.12 MM32.18 MM32.31 MM32.47 MM32.63 RS2227.5 "
+net("GND", "doc", "C9.1 SWD_CH32.GND SWD_MM32.GND CH32.8 CH32.23 CH32.35 CH32.47 MM32.12 MM32.18 MM32.31 MM32.47 MM32.63 RS2227.5 "
     "J_SCOPE.G J_GEN.G J_VOLT.G USB.SH1 USB.SH2 CD4051.8 CD4051.2 C202.2 RS2227.10 R21.2 "
     "ME6211_1.2 ME6211_2.2 HX9193_1.2 TPS60403.4 U7.2", "Common ground. The GND pad next to SWD is the handiest place for the black probe.")
 net("SCOPE_ADC", "ok", "CH32.10 CH32.11 R7.2 C202.1", "Scope ADC input. PA0 and PA1 are tied together: both pins, R7 and C202 are one node (probed 2026-12-30). About 0.806 V per volt of input at 0.1 V/div, zero at 1.445 V. The stock firmware reads PA1.",
@@ -255,7 +257,7 @@ net("SCOPE_MUX", "ok", "CD4051.3 TL084.10", "Multiplexer output → input of the
 net("SCOPE_BUF", "ok", "TL084.7 TL084.6 CD4051.13", "Follower output (gain 1): feeds multiplexer input Y0 and the range ladder, 598 Ω to GND. Probed 2026-12-30.")
 net("SCOPE_OUT", "ok", "TL084.8 R7.1 R16.2", "Output of amp 3 → R7 (100 Ω). Probed 2026-12-30.", [("F", [(1215, 1912), (1268, 1908)])])
 net("SCOPE_AC", "ok", "J_SCOPE.1 C201.1 SW1.1", "Center of the scope connector, one end of the input capacitor and of the AC/DC switch. Probed 2026-12-30.", [("F", [(1080, 770), (980, 755)])])
-net("SCOPE_DC", "ok", "C201.2 SW1.2", "Other end of the input capacitor and of the AC/DC switch. 508 kΩ to the follower input. Probed 2026-12-30.", [("F", [(1080, 902), (980, 925)])])
+net("SCOPE_DC", "ok", "C201.2 SW1.2 C5.1 C8.1", "Other end of the input capacitor and of the AC/DC switch. 508 kΩ to the follower input, about 980 kΩ to the ÷50 tap. Probed 2026-12-30.", [("F", [(1080, 902), (980, 925)])])
 for nm, pin, to, a, t in (("SCOPE_ATT", 58, " R203.1", (2594, 2985, 1450, 1077), "PB6: attenuator, about 50 times. Drives the relay through R203 (1 kΩ) and a transistor."),
                       ("SCOPE_ACDC", 57, "", (2620, 3007, 1457, 1085), "PB5: AC/DC switch. 468 Ω to pin 3 of SW1, so through a 470 Ω resistor: looks like the LED of an opto-relay."),
                       ("GAIN_1", 56, " CD4051.11", (2648, 3025, 1466, 1093), "PB4 → A, lowest address bit of the CD4051."),
@@ -296,7 +298,10 @@ net("VEE_PUMP", "ok", "TPS60403.1", "Negative supply made by the TPS60403. 2.5 �
 net("VEE_AMP", "ok", "TL084.11", "Negative supply of the TL084: −4.769 V. Measured 2026-12-30.")
 net("VEE_MUX", "ok", "CD4051.7", "Negative supply of the CD4051: −4.851 V. Its path from the TPS60403 was not probed.")
 net("VDD_MUX", "ok", "CD4051.16", "Positive supply of the CD4051: 4.992 V. Its path from the regulators was not probed.")
-net("SCOPE_IN", "ok", "TL084.5", "Follower input: 508 kΩ to C201.2 (through R5 or R10, both 510k), 1.506 MΩ to GND, so about 1 MΩ from C201.2 to GND. Probed 2026-12-30.")
+net("SCOPE_IN", "ok", "TL084.5 K1.6 K1.7 Q201.3", "Follower input, relay pins 6 and 7. Q201.3 is from the photo, the rest is probed. Relay at rest: 508 kΩ to C201.2 (through R5 or R10, both 510k), 1.506 MΩ to GND, the 1 MΩ from C201.2 to GND is the ÷50 divider. Probed 2026-12-30.", [("F", [(790, 1392), (820, 1385), (975, 1385), (975, 1368)])])
+net("DIV50", "ok", "K1.8", "Tap of the ÷50 divider: about 980 kΩ to C201.2, 19.95 kΩ to GND. Used from 0.5 V/div up. Should also connect to C9.2 / CT1.1; on our unit it does not. Probed 2026-12-30.")
+net("CT1_C9", "ok", "CT1.1 C9.2", "Middle of the ÷50 compensation. Floating on our unit: no resistive path to the divider tap K1.8. A jumper C9.2 – K1.8 raised the 2 V/div bandwidth from about 250 to 350 kHz (2026-12-31).")
+net("CT1_C5", "ok", "CT1.2 C5.2", "Upper arm of the ÷50 compensation, C5 in series with CT1. Probed 2026-12-30.")
 for y, pin, part, ohm in ((1, 14, "1/2", 299), (2, 15, "1/4", 150), (3, 12, "1/5", 120), (4, 1, "1/10", 60), (5, 5, "1/20", 30)):
     net(f"RANGE_Y{y}", "ok", f"CD4051.{pin}", f"Range ladder, {part} of the follower output: {ohm} Ω to GND. Probed 2026-12-30. The ladder resistors were not identified one by one.")
 net("AMP4_INP", "ok", "TL084.12", "Amp 4 input: 1.498 kΩ to GND, probably R13 (1.5k). Probed 2026-12-30.")
@@ -350,7 +355,6 @@ for nm, y, v, c in (("LINK_CS_MM", 2838, (1826, 2838), 1820), ("LINK_SCK_MM", 28
 for v in ((2337, 2360, "USB_CH32_P"), (2317, 2041, "USB_CH32_P"), (2368, 2340, "USB_CH32_N"), (2348, 2020, "USB_CH32_N"), (2375, 2475, "USB_CON_P"),
           (2402, 2498, "USB_CON_N"), (2348, 2497, "USB_SEL"), (2104, 3252, "USB_SEL"), (822, 2690, "IR_IN"), (1787, 1969, "VDDA_CH32"), (1785, 2167, "VDDA_CH32")):
     V.append(v)
-net("RELAY_Q201", "photo", "K1.7 Q201.3", "Trace from a relay pin to transistor Q201.", [("F", [(790, 1392), (820, 1385), (975, 1385), (975, 1368)])])
 UN = "Trace followed on the photo, what its ends connect to is not determined."
 k = 0
 
@@ -494,6 +498,22 @@ T = [
          res="598 Ω|1.506 MΩ|562 Ω|1.507 MΩ|open|508 kΩ|1.498 kΩ",
          pairs=[("TL084.6", G, ""), ("TL084.5", G, ""), ("TL084.14", G, ""), ("TL084.14", "TL084.5", ""),
                 ("TL084.5", "C201.1", ""), ("TL084.5", "C201.2", ""), ("TL084.12", G, "")]),
+    dict(id="27", t="Where CT1 is connected, part 1 (done)", mode="off", why="Done 2026-12-30. Everything reads open: CT1 has a capacitor on both sides, see test 28.",
+         res="|".join(["overload"] * 12),
+         pairs=[(f"CT1.{n}", x, "") for n in (1, 2) for x in ("C201.2", "TL084.5", G, "K1.8", "K1.7", "K1.6")]),
+    dict(id="28", t="Where CT1 is connected, part 2 (done)", mode="off", why="Done 2026-12-30. CT1 sits between the lower leads of C9 and C5.",
+         res="overload|0|overload|overload|overload|overload|overload|0|overload|overload",
+         pairs=[("CT1.1", x, "") for x in ("C9.1", "C9.2", "C8.1", "C8.2")] + [("CT1.2", x, "") for x in ("R5.1", "R5.2", "C5.1", "C5.2", "R10.1", "R10.2")]),
+    dict(id="29", t="Relay contacts and the ÷50 divider (done)", mode="off", why="Done 2026-12-30, relay at rest. Pins 6 and 7 are the follower input. Pin 8 is the tap of the ÷50 divider: about 980 kΩ to C201.2, 20 kΩ to GND.",
+         res="1 MΩ|28 MΩ (not explained, about 1.5 MΩ expected)|19.95 kΩ|505 kΩ|0.1 Ω|1.5 MΩ|noted as 5105 kΩ, probably 505–510 kΩ|0.1 Ω|1.5 MΩ",
+         pairs=[(f"K1.{n}", x, "") for n in (8, 7, 6) for x in ("C201.2", "TL084.5", G)]),
+    dict(id="30", t="Where C9, C5 and C8 go (done)", mode="off", why="Done 2026-12-30. C9 goes to GND, C5 and C8 to C201.2. The last three pairs are in-circuit capacitance readings.",
+         res="19.94 kΩ|0.1 Ω|1 MΩ|1.5 MΩ|0|503 kΩ|979 kΩ|1 MΩ|979 kΩ|999 kΩ|0.1 Ω|1.488 MΩ|1.5 MΩ|508 kΩ|0.585 nF|0.141 nF|0.602 nF",
+         pairs=[("C9.1", x, "") for x in ("K1.8", G, "C201.2", "TL084.5")] + [("C5.1", x, "") for x in ("C201.2", "TL084.5", "K1.8", G)]
+         + [(f"C8.{n}", x, "") for n in (1, 2) for x in ("K1.8", G, "C201.2")] + [(f"{c}.1", f"{c}.2", "") for c in ("C9", "C5", "C8")]),
+    dict(id="31", t="Is CT1 tied to the divider through the relay (done)", mode="off", why="Done 2026-12-30. No. The node C9.2 / CT1.1 has no resistive path to anything we probed. A jumper from C9.2 to K1.8 fixed the ÷50 ranges on 2026-12-31.",
+         res="0|" + "|".join(["overload"] * 10),
+         pairs=[("C9.2", x, "") for x in ("CT1.1", "K1.8", "K1.1", "K1.2", "K1.3")] + [(a, f"K1.{n}", "") for a in ("K1.8", "TL084.5") for n in (1, 2, 3)]),
     dict(id="12", t="Supply of the TL084 (done)", mode="on", why="Done 2026-12-30. Split supply: +4.99 and −4.77 V, 9.76 V in total.", res="4.990 V|−4.769 V",
          pairs=[("TL084.4", G, ""), ("TL084.11", G, "")]),
     dict(id="13", t="Supply of the CD4051 (done)", mode="on", why="Done 2026-12-30. Split supply, like the TL084.", res="4.992 V|−4.851 V",
