@@ -1,0 +1,100 @@
+(footprint "Diode_SMA_LongPads_D1"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "b21218e0-3335-4640-88c3-12af2b79e6e9")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Diode_SMA_LongPads_D1"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "654d2db2-e5cf-437a-b7e7-c2a99717b568")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d735a59e-86b7-4bc9-88db-7cf64e9f6f73")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "690dd25f-d9d2-4243-8339-7c3731de32e8")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -1.47 -2.37)
+		(end 1.47 2.37)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "66996c19-9610-4a5c-992a-3806bdcb9feb")
+	)
+	(fp_rect
+		(start -1.35 -2.25)
+		(end 1.35 2.25)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "72c075dc-1d2a-48e9-a75f-01183d72fc05")
+	)
+	(pad "1" smd rect
+		(at 0 -2.593)
+		(size 1.852 0.926)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "7cee5eaa-547d-439d-a8dd-7d9d986e6e86")
+	)
+	(pad "2" smd rect
+		(at 0 3.333)
+		(size 1.852 1.111)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "7a1be031-5549-4b3b-ac3a-34802c90341e")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Diode_SMA_LongPads_D1.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

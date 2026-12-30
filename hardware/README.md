@@ -1,0 +1,61 @@
+# DSO-TC2 hardware map
+
+Reverse engineered board of the FNIRSI DSO-TC2 (oscilloscope and component tester): MM32F103RET6 for the
+tester, buttons and power, CH32F103C8T6 for the scope and the display. Made from photos of both sides and
+multimeter probing of **one unit** in December 2026. Unofficial, not affiliated with FNIRSI. Other board
+revisions may differ.
+
+<img src="3d-front.png" width="45%" alt="3D view, front"> <img src="3d-back.png" width="45%" alt="3D view, back">
+
+## What is here
+
+| File | What it is |
+|---|---|
+| `index.html` | Interactive map: photos, parts, pins, traces, all measurements. Open it in a browser, it needs `front.jpg` and `back.jpg` next to it |
+| `schematic.pdf` | The schematic as PDF |
+| `dso-tc2.kicad_pro` | KiCad 9 project: schematic (7 sheets), board, 3D view |
+| `dso-tc2.pretty/`, `models/`, `dso-tc2.kicad_sym` | Own footprints, 3D models and symbols |
+| `board.py` | The data behind everything: parts, pins, nets, traces, measurements |
+| `build.py`, `schematic.py`, `models3d.py`, `template.html` | Generators |
+
+Links into the map: `index.html#p=CH32.11` (pin), `#n=USB_SEL` (net), `#t=4.3` (measurement).
+
+## How far to trust it
+
+- Every net has a status in the map: checked on our unit, seen on a photo, taken from another map or a
+  datasheet, guess, unknown.
+- **An open pin means "not traced yet", not "not connected".** Most small parts are still untraced, they are
+  on a schematic sheet of their own.
+- 41 connections are known, but their copper is not fully visible on the photos. On the board they are left
+  as ratsnest lines instead of invented traces.
+- Names from 201 up (`R201`, `C202`, `Q201`) and names such as `SW1` or `J_SCOPE` are ours. KiCad adds a `1`
+  to names without a number (`J_SCOPE` is `J_SCOPE1` there).
+- Diode polarity and transistor pinouts were not checked. The shape of the ground pour is a guess. Part
+  heights in 3D are by eye.
+- **Not for manufacturing.** The design rule check reports about 270 items, including two overlaps, because
+  positions come from photos.
+
+## Scope input in short
+
+Connector → `C201` with the AC/DC switch across it → about 510 kΩ → follower (TL084 amp 2) → range ladder and
+CD4051 → gain 6.8 (TL084 amp 3) → `R7` 100 Ω with `C202` → PA0 and PA1 of the CH32.
+
+The −4.8 V supply lets the ADC node go below ground: −0.64 V was measured with an overloaded input. A
+replacement MCU without 5 V tolerant ADC pins needs a clamp there.
+
+Not known yet: capacitance of `C202`, the job of TL084 amp 4, the pins of the display connector, what sits on
+the UART lines between the two MCUs.
+
+## Rebuild
+
+Needs KiCad 9 with its Python module, Pillow, and FreeCAD for the 3D models (`FREECAD_USR` = its `usr` folder).
+
+    python3 build.py                    # map, schematic, board, models
+    python3 build.py --single map.html  # one self-contained HTML file, handy on a phone
+
+The build stops if the netlist of the schematic differs from `board.py`.
+
+## Credits
+
+Marked "from the nor24o map": [nor24o/DSO-TC2-Custom-ROM](https://github.com/nor24o/DSO-TC2-Custom-ROM).
+Standard footprints come from the KiCad libraries.

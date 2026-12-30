@@ -1,0 +1,100 @@
+(footprint "Trimmer_Capacitor"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "de3ff002-9a62-413e-bb52-581637f87046")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Trimmer_Capacitor"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "b2f24612-076e-4e84-b5bb-cafa709dd436")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "ba45ee75-ba88-4000-a8e1-58ce5b7ed9c6")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "cd5596ed-0170-42a3-9d97-38b3751cae30")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -2.82 -2.82)
+		(end 2.82 2.82)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "85ff68a6-0845-427d-9ac0-4fb1f4fa28f4")
+	)
+	(fp_rect
+		(start -2.7 -2.7)
+		(end 2.7 2.7)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "fe395219-da32-4ceb-ad10-0fe12db6c206")
+	)
+	(pad "1" smd rect
+		(at 2.481 0.259)
+		(size 1.481 1.481)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "a7bcdd9c-e2d3-4cec-af27-fb4ed77078a4")
+	)
+	(pad "2" smd rect
+		(at -3.815 0.259)
+		(size 1.481 1.481)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "10ba7c86-1514-46b9-9430-ad2d044f124c")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Trimmer_Capacitor.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

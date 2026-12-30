@@ -1,0 +1,100 @@
+(footprint "Buzzer_8.5mm"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "d8ff63b5-87d9-4e34-a3ca-6db77c6d1e87")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Buzzer_8.5mm"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "9748fa91-cdda-4a2d-bdfb-7ab3d9c112e8")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "e3a43513-9663-4785-80a7-785eb1a2874c")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "6f4ee800-1d5a-45b5-a6b6-f147245d02ec")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -4.27 -4.37)
+		(end 4.27 4.37)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "b92f335b-31a0-4830-8e98-19141485531b")
+	)
+	(fp_rect
+		(start -4.15 -4.25)
+		(end 4.15 4.25)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "c4286537-d637-427f-997e-f54ee4b855ec")
+	)
+	(pad "1" smd rect
+		(at -3.889 -3.519)
+		(size 1.481 1.481)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "a30c8452-9a99-405a-b3fb-00331c2661fb")
+	)
+	(pad "2" smd rect
+		(at 3.704 4.815)
+		(size 1.481 1.481)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "1e5126de-9aef-477d-a3a1-701863dd44c5")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Buzzer_8.5mm.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

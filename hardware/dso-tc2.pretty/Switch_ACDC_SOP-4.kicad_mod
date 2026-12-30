@@ -1,0 +1,114 @@
+(footprint "Switch_ACDC_SOP-4"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "c45a45d7-73bf-4607-8b32-418044486f24")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Switch_ACDC_SOP-4"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "7acb558e-5f40-4606-96df-937af21772f3")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "76437b17-be11-4532-916b-3aaaa5de5b25")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "52ef7b85-99c4-4b48-a547-91bf89e7674a")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -2.12 -1.92)
+		(end 2.12 1.92)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "50701c67-cde1-4327-abf1-644470d1c9d4")
+	)
+	(fp_rect
+		(start -2 -1.8)
+		(end 2 1.8)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "672f1ff7-1b75-4eb2-b224-1030df4d05c9")
+	)
+	(pad "1" smd rect
+		(at -2.926 -1.111)
+		(size 1.296 0.926)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "1f64fb44-f164-4336-b811-b123c93de7ad")
+	)
+	(pad "2" smd rect
+		(at -2.926 1.333)
+		(size 1.296 0.926)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "cf690e6c-f972-4a5e-b3bd-1d8f3091dfac")
+	)
+	(pad "3" smd rect
+		(at 3.093 1.333)
+		(size 1.296 0.926)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "1f0ef303-a59d-424d-94c5-95e2748d9279")
+	)
+	(pad "4" smd rect
+		(at 3.093 -0.889)
+		(size 1.296 0.926)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "67a1daf4-ca0a-44bf-b5a8-fed8d7c674e4")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Switch_ACDC_SOP-4.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

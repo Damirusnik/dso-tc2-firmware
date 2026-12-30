@@ -1,0 +1,113 @@
+(footprint "IR_Receiver_Flat_Back"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "576683c5-c379-4a12-95c0-28fb08886be5")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "IR_Receiver_Flat_Back"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "e3dccfe3-9be6-4ea9-9bc1-b7051eae2067")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "5764a7ca-7d1a-4554-a805-d84bb636ef6a")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "bae4273d-5e37-4c2d-aa91-ebf340c88b3f")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -3.12 -10.564444)
+		(end 3.12 -3.324444)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "B.SilkS")
+		(uuid "6fb5f6bb-e481-4ce6-ab59-cb0bb6de6dd0")
+	)
+	(fp_rect
+		(start -3 -10.444444)
+		(end 3 -3.444444)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "55167974-5839-442d-bd71-e212786af90a")
+	)
+	(pad "1" thru_hole oval
+		(at -2.407 0)
+		(size 1.481 1.481)
+		(drill 0.815)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "1f18c13c-c03f-43fb-ac9b-946bf18e58c9")
+	)
+	(pad "2" thru_hole oval
+		(at 0 0)
+		(size 1.481 1.481)
+		(drill 0.815)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "dc28c9b2-1e51-4562-a2d1-d946a43ed599")
+	)
+	(pad "3" thru_hole oval
+		(at 2.5 0)
+		(size 1.667 1.667)
+		(drill 0.917)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "df27d245-430f-4d68-85c6-f467d63635a8")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/IR_Receiver_Flat_Back.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

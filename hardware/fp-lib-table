@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "dso-tc2")(type "KiCad")(uri "${KIPRJMOD}/dso-tc2.pretty")(options "")(descr "Own parts of the DSO-TC2 board"))
+)

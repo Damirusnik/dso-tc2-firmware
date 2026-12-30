@@ -1,0 +1,100 @@
+(footprint "Button_SMD_K2"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "d337f0b7-3a23-44c9-98c6-363357cc7504")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Button_SMD_K2"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "eb1d9379-d855-42cb-8ea2-b6789fce59a7")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "19d43095-d274-4700-83b8-e69563bae2c1")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "965df453-173e-41d7-80d3-fbf9da47030f")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -3.02 -2.12)
+		(end 3.02 2.12)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "2a4534ca-dd24-4239-9d0a-3ca829cf3a88")
+	)
+	(fp_rect
+		(start -2.9 -2)
+		(end 2.9 2)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "9a44408c-30f7-4e52-afc8-12055a5ea052")
+	)
+	(pad "1" smd rect
+		(at -3.981 0.093)
+		(size 1.481 1.667)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "5d3ae17f-27ae-4777-bdbb-32e882c493ae")
+	)
+	(pad "2" smd rect
+		(at 3.796 0.185)
+		(size 1.111 1.667)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "3378ec93-b0b9-468b-b445-53a2aba68fce")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Button_SMD_K2.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

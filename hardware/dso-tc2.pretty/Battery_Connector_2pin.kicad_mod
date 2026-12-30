@@ -1,0 +1,100 @@
+(footprint "Battery_Connector_2pin"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "3c841200-1d11-4713-ade8-e3097a64d25d")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Battery_Connector_2pin"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "b4de9bf4-d7f4-4950-b824-e4eb62335aa7")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "83cd7d77-8e39-4be2-93e0-3c4978747916")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "eac17b90-3cd1-4ed5-af04-4a679a3a11c2")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -3.82 -3.82)
+		(end 3.82 3.82)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "29c91ece-abc0-4b10-b4d4-34d0d2b77dc2")
+	)
+	(fp_rect
+		(start -3.7 -3.7)
+		(end 3.7 3.7)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "bc096c29-c496-481a-a1c2-40409a620636")
+	)
+	(pad "1" smd rect
+		(at -1.185 5.278)
+		(size 0.926 2.778)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "eda3eba4-62c4-4eb9-a74d-6e71a989e45e")
+	)
+	(pad "2" smd rect
+		(at 1.278 5.278)
+		(size 0.926 2.778)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "48316e18-0d9b-40e9-b971-60b68fee599a")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Battery_Connector_2pin.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

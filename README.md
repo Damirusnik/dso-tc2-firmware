@@ -1,13 +1,26 @@
-# DSO-TC2: своя прошивка
+# DSO-TC2: own firmware and hardware map
 
-План и вся разведка — в вики Second_Brain, `wiki/research/radioelectronics/dso-tc2-firmware-plan.md`.
+Work in progress on the FNIRSI DSO-TC2, a pocket oscilloscope and component tester. Unofficial, not
+affiliated with FNIRSI.
 
-`tester/` — программа для MM32F103RET6. Пока работает **только из оперативной памяти**:
-флеш не пишется, выключение прибора возвращает заводскую прошивку.
+- [`hardware/`](hardware/) — interactive board map, KiCad schematic, board and 3D model, all measurements
+- `tester/` — own program for the tester MCU, an MM32F103RET6
+
+## tester/
+
+Runs **only from RAM**: flash is never written, switching the device off brings the stock firmware back.
+So far it starts, draws on the screen, reads the buttons and measures resistors on the test sockets.
+Tested on one unit. The texts on the device screen are in Russian.
+
+Needs `arm-none-eabi-gcc`, Python with Pillow and [pyOCD](https://pyocd.io), and a debug probe such as an
+ST-Link on the SWD pads of the MM32 (see the map).
 
     make -C tester
-    ~/projects/swd-venv/bin/python tester/run_ram.py          # проверить и запустить
-    ~/projects/swd-venv/bin/python tester/run_ram.py --check  # только прочитать состояние
-    ~/projects/swd-venv/bin/python tester/run_ram.py --test 5  # пять измерений с ноутбука, числа в терминал
+    python tester/run_ram.py            # check and start
+    python tester/run_ram.py --check    # only read the state
+    python tester/run_ram.py --test 5   # five measurements from the computer, printed
 
-Прибор должен быть в режиме тестера с готовым результатом на экране.
+The device has to be in tester mode with a finished result on the screen.
+
+**Careful.** Do not erase the flash or change its read protection: the stock firmware would be lost, and we
+know of no copy of it. PC4 of the MM32 switches on 28 V for the Zener test.

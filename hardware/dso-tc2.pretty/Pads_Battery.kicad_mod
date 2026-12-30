@@ -1,0 +1,93 @@
+(footprint "Pads_Battery"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "0c812014-51f9-422b-bd52-73738c6694d5")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Pads_Battery"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "47c3b537-cd24-4ede-a99e-fb3849f72db6")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "25721d40-76af-4dc7-80f8-66cd88a99747")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "18ce5e9f-4770-4856-a64b-890c995f6630")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -1.508888 -2.897777)
+		(end 1.508888 2.897777)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "837bd591-83a1-4044-a0cd-122cadc51b24")
+	)
+	(fp_rect
+		(start -1.388888 -2.777777)
+		(end 1.388888 2.777777)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "a2e076c1-e865-4ef8-8dc9-1676db79512f")
+	)
+	(pad "1" thru_hole oval
+		(at 0 -1.352)
+		(size 2.037 2.037)
+		(drill 1.12)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "d52b5339-46d0-4cdb-9ecf-8900e8b6c3e7")
+	)
+	(pad "2" thru_hole oval
+		(at 0 1.426)
+		(size 2.037 2.037)
+		(drill 1.12)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "4ba87de9-0c53-444b-bfa1-ce6e9a6e2f16")
+	)
+	(embedded_fonts no)
+)

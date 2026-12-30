@@ -1,0 +1,93 @@
+(footprint "USB-C_Edge_Back"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "ca7b2de8-a24e-44a2-a11d-44b9844d5e09")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "USB-C_Edge_Back"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "1b8329b6-6435-4c51-8ff5-4123a8b4751e")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "48365b11-b912-4bfb-ab18-0a9af0822ed7")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "6e300db6-ea20-4cce-98e0-6365eff92bec")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -4.5 -3.7)
+		(end 4.5 3.7)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "5f3347d9-4f7a-406c-9e21-a1396b306604")
+	)
+	(pad "SH1" thru_hole oval
+		(at -4.259 -0.648)
+		(size 1.111 2.407)
+		(drill oval 0.611 1.926)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "308b44ee-c4a9-41e1-b560-50b2a7fb937b")
+	)
+	(pad "SH2" thru_hole oval
+		(at 4.722 -0.648)
+		(size 1.111 2.407)
+		(drill oval 0.611 1.926)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "4c5518b0-9ce2-47e4-be3d-7e36e279e65c")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/USB-C_Edge_Back.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

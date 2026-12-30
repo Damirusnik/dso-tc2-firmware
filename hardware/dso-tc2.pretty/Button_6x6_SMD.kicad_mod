@@ -1,0 +1,114 @@
+(footprint "Button_6x6_SMD"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "517bfa83-aec3-4507-9e0e-c412f78494a5")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "Button_6x6_SMD"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "95df5feb-5f8a-49cd-91b5-ee3e6b40f5bb")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "8547322b-a1ed-49b9-8fac-934c5bb0a54f")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "dbe75530-d45f-4fc8-8cd6-50bb0c9fdc63")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -3.12 -3.12)
+		(end 3.12 3.12)
+		(stroke
+			(width 0.15)
+			(type default)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "95e6e192-3cfe-483c-96df-8ca8510ed57e")
+	)
+	(fp_rect
+		(start -3 -3)
+		(end 3 3)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "3a1330d6-9dc9-443c-adaf-7e1b31c75b92")
+	)
+	(pad "1" smd rect
+		(at 2.204 -4.852)
+		(size 1.111 2.222)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "4c696073-a629-415f-812e-79be788bf1cc")
+	)
+	(pad "2" smd rect
+		(at -2.204 -4.852)
+		(size 1.111 2.222)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "0d2f8f97-6b3d-4479-9bc0-171dc99327f8")
+	)
+	(pad "3" smd rect
+		(at 2.204 4.852)
+		(size 1.111 2.222)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "ff5db68c-9b19-463b-9d87-2a022958a49a")
+	)
+	(pad "4" smd rect
+		(at -2.204 4.852)
+		(size 1.111 2.222)
+		(layers "F.Cu" "F.Mask" "F.Paste")
+		(thermal_bridge_angle 45)
+		(uuid "9eb7d187-8737-4d22-97ac-bf7035f9d3f2")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/Button_6x6_SMD.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

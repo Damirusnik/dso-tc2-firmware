@@ -1,0 +1,93 @@
+(footprint "MCX_RightAngle_Edge"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(property "Reference" "REF**"
+		(at 0 0 0)
+		(layer "F.SilkS")
+		(uuid "2b49e2cd-9b60-4954-a4a4-07270e1b8874")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "MCX_RightAngle_Edge"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "8eb79f11-55fc-453d-8950-82ddd1257d9d")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d75dd8b7-d6a2-45ee-b7ec-67d86c2cd2ef")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "40972605-c4ce-4332-b581-d20b86f9f4b6")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -2.259259 -2.222222)
+		(end 3.74074 3.777777)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "e5ed0a78-9703-4e29-90b3-3ca8cb0d3218")
+	)
+	(pad "1" thru_hole oval
+		(at 0.741 0.778)
+		(size 1.111 1.111)
+		(drill 0.611)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "516b746c-1979-4040-b9aa-82d6dec86bfe")
+	)
+	(pad "G" thru_hole oval
+		(at 3.333 3.519)
+		(size 1.481 1.481)
+		(drill 0.815)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(thermal_bridge_angle 45)
+		(uuid "3681a624-9210-4f67-9c70-5a757a472072")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/models/MCX_RightAngle_Edge.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)
