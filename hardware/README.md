@@ -45,7 +45,24 @@ CD4051 → gain 6.8 (TL084 amp 3) → `R7` 100 Ω with `C202` → PA0 and PA1 of
 The −4.8 V supply lets the ADC node go below ground: −0.64 V was measured with an overloaded input. A
 replacement MCU without 5 V tolerant ADC pins needs a clamp there.
 
-Not known yet: capacitance of `C202`, the job of TL084 amp 4, the pins of the display connector, what sits on
+### Bandwidth
+
+Measured 2026-12-30 on one device with a square wave from an Arduino Nano. The numbers are the peak-to-peak
+reading of the stock firmware, relative to 50 kHz.
+
+| Signal path | 200 kHz | 400 kHz | 800 kHz | 2 MHz |
+|---|---|---|---|---|
+| Straight into TL084 pin 5, 200 mV/div | 100 % | 90 % | 59 % | 21 % |
+| Through the probe (X1), 200 mV/div | 99 % | 86 % | 57 % | 20 % |
+| Through the probe (X1), 2 V/div | 100 % | 80 % | 42 % | 15 % |
+
+- **The TL084 is the main limit**, about 350 kHz (single-pole fit).
+- **The ÷50 divider**, used from 0.5 V/div up, takes some more: about 250 kHz in total. The cause is not found.
+- The probe and the direct input lose almost nothing.
+- Not the limit: `C202` (removed, no change at 400 and 800 kHz) and the trimmer `CT1` (turned, no change).
+  All three rows were taken with `C202` removed.
+
+Not known yet: capacitance of `C202`, the job of `CT1`, the job of TL084 amp 4, the pins of the display connector, what sits on
 the UART lines between the two MCUs.
 
 ## Rebuild

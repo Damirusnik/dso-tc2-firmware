@@ -139,7 +139,7 @@ for id, cx, t in (("J_SCOPE", 1290, "scope input"), ("J_GEN", 2095, "generator?"
          "The center contact is the middle one of five solder joints on the back." + ("" if id == "J_SCOPE" else " Purpose from the nor24o map."), side="T", box=(330, 330), own=True)
 part("IR1", "U", 455, 2110, [(1, 325, 2110, 80, 80, ""), (2, 455, 2110, 80, 80, ""), (3, 590, 2110, 90, 90, "output?")], "IR receiver",
      "Sits on the back, leads visible from both sides. Marked OGQ1 on the board.", side="T", box=(360, 110), own=True)
-part("CT1", "C", 529, 956, [(1, 395, 970, 80, 80, ""), (2, 735, 970, 80, 80, "")], "trimmer", "Input attenuator trimmer, on the back.",
+part("CT1", "C", 529, 956, [(1, 395, 970, 80, 80, ""), (2, 735, 970, 80, 80, "")], "trimmer", "Trimmer capacitor on the back. Its circuit is not traced. Turning it did not change the reading at 800 kHz, 2 V/div (tested 2026-12-30).",
      side="B", box=(330, 330))
 part("LED1", "D", 446, 1315, [(1, 405, 1212, 40, 50, ""), (2, 487, 1212, 40, 50, ""), (3, 487, 1425, 40, 50, ""), (4, 405, 1425, 40, 50, "")],
      "LED", "", side="B", box=(170, 200))
@@ -182,7 +182,7 @@ C54 3800 4390 h|C59 3795 4770 h|C53 3795 4860 h|C1 2782 765 v|C3 3055 765 v""".r
     r, x, y, o, *s = a.split()
     n = {"C8": "The label on the board reads as C8 or CS.",
          "C201": "AC coupling capacitor of the scope input, SW1 shorts it in DC mode.",
-         "C202": "Capacitor at the ADC input: lead 1 to PA0/PA1 and R7, lead 2 to GND (probed 2026-12-30). Forms a low-pass filter with R7. Capacitance unknown."}.get(r, "")
+         "C202": "Capacitor at the ADC input: lead 1 to PA0/PA1 and R7, lead 2 to GND (probed 2026-12-30). Forms a low-pass filter with R7. Capacitance unknown. Removing it did not change the bandwidth (tested 2026-12-30)."}.get(r, "")
     two(r, int(x), int(y), o, "", n, own=int(r[1:]) > 200, size=(s or ["0603"])[0])
 for i, (r, x, y) in enumerate((("C102", 897, 1787), ("C101", 897, 1897), ("C103", 1088, 1787), ("C104", 1088, 1897))):
     two(r, x, y, "h", side="B")
