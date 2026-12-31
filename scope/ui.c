@@ -95,6 +95,7 @@ int ui_key(struct ui *u, char k)
 static u16 hist[4096];
 /* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
 static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
+static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
 void measure(const struct sig *g, struct meas *m)
 {
     u32 lo = 0, hi = 4095, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
@@ -117,7 +118,7 @@ void measure(const struct sig *g, struct meas *m)
             u32 q = was < m->level ? (m->level - was) * 256 / (v - was) : 0;      /* 1/256 of a sample */
             last = (u64)(i - 1) * 256 + q; armed = 0;
             if (!count++) first = last;
-            if (m->trig < 0 && i >= g->n / 2) m->trig = i;
+            if (m->trig < 0 || near(i, g->n / 2) < near(m->trig, g->n / 2)) m->trig = i;      /* the edge nearest to the middle */
         }
     }
     if (count > 1) m->freq_hz = (u32)(((u64)(count - 1) * g->rate * 256 + (last - first) / 2) / (last - first));
@@ -136,9 +137,12 @@ static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
     for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (int y = PY; y < bot; y += 4) dot(x, y, GRID);
     for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
     for (int y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
+    s32 trig = m->trig;
     if (g->n > 1) {
         u32 step = (u32)((u64)g->rate * tbs[u->tb] * 65536 / (1000000u * DIV));            /* samples per column, 16.16 */
-        s32 c = m->trig >= 0 ? m->trig : (s32)g->n / 2;
+        s32 half = (u32)(((u64)step * (PW / 2)) >> 16) + 2;
+        if (trig < half || trig + half >= (s32)g->n) trig = -1;                             /* too close to an end: show the middle, not half a screen */
+        s32 c = trig >= 0 ? trig : (s32)g->n / 2;
         for (int x = PX; x < right; x++) {
             int64_t p = ((int64_t)c << 16) + (int64_t)(x - MIDX) * step, e = p + step;
             if (p < 0 || e >> 16 >= (int64_t)g->n - 1) continue;
@@ -151,7 +155,7 @@ static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
             for (int y = y0; y <= y1 + 1 && y < bot; y++) dot(x, y, TRACE);
         }
     }
-    if (m->trig >= 0) for (int i = 0; i < 6; i++) { box(right - 1 - i, MID - i, 1, 2 * i + 1, TRIG); box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG); }
+    if (trig >= 0) for (int i = 0; i < 6; i++) { box(right - 1 - i, MID - i, 1, 2 * i + 1, TRIG); box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG); }
 }
 
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)

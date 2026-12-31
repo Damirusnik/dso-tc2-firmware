@@ -33,10 +33,15 @@ know of no copy of it. PC4 of the MM32 switches on 28 V for the Zener test.
 
 Scope firmware for the N32G452CCL7, a pin-compatible replacement for the CH32F103C8T6. Version 0.1 is a bench version for a bare
 N32 board: capture on PA1, trigger, measurements, USB serial port, the 320x240 screen drawn in memory. It is **not** for the DSO-TC2
-itself yet and has not run on hardware so far, only `ui.c` is tested on the computer. The texts on the screen are in Russian.
+itself yet: no display output, no buttons. It runs from flash on a bare N32 board (2026-12-31): 1 MB over USB without errors at 710 KB/s,
+capture at 3.6 MS/s, one screen measured and drawn in 16 to 21 ms. The texts on the screen are in Russian.
+
+A software reset of the N32 also sets the pin reset flag, so it probably pulls NRST low. In the DSO-TC2 that line is shared with the
+MM32 and switches the device off.
 
     make -C scope                       # builds for flash and for RAM, runs the tests on the computer
     python scope/n32.py --help          # loading over ST-Link; asks for a copy of the original flash first
+    python scope/pc.py --help           # screen, captures and checks over USB
 
 `sample-50khz.u16` is a real recording: a 50 kHz square wave through the analog input of the DSO-TC2.
 

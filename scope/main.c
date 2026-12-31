@@ -316,7 +316,7 @@ static void scan_trim(void)
         if (m != measured) e[k] = S.ppm;
     }
     for (u32 k = 0; k < 32; k++) if (absi(e[k]) < absi(e[best])) best = k;
-    set_trim(best); win_len = 200; win_on = 0;
+    set_trim(best); win_len = 200; win_on = 0; S.ppm = e[best];
     outn = 0; putn("best ", best); puts_(" |");
     for (u32 k = 0; k < 32; k++) putn(" ", e[k]);
     puts_("\r\n"); send(out, outn);
@@ -326,9 +326,11 @@ static void scan_trim(void)
 static struct ui ui;
 static void screen(const char *keys)
 {
-    for (; *keys; keys++) ui_key(&ui, *keys == '_' ? ' ' : *keys);
+    for (; *keys; keys++) if (*keys != ' ') ui_key(&ui, *keys == '_' ? ' ' : *keys);
     if (ui.run || !last.cycles) {
-        struct hdr h = { { 'N', '3', '2', 'c' }, ui_span_us(&ui) * 4 + 2048, 0, 0, 1, 2, MHZ * 1000, S.ppm };
+        /* about two screens, so that there is a full one around a trigger near the middle: 3.6 MS/s, from 5 ms per screen 1.76 MS/s */
+        u32 us = ui_span_us(&ui), slow = us >= 5000;
+        struct hdr h = { { 'N', '3', '2', 'c' }, us * (slow ? 4 : 8) + 2048, 0, 0, slow ? 3 : 1, 2, MHZ * 1000, S.ppm };
         if (h.n > NMAX) h.n = NMAX;
         capture(&h); last = h;
     }
@@ -422,6 +424,9 @@ __attribute__((noreturn)) void entry(void)
     S.magic = 0x54433201; S.phase = 1; S.boot_flags = R(RCC + 0x24);
     ui_defaults(&ui);
     clock_init(); adc_init();
+    /* the DMA error flag comes up once, in the first capture after a start (seen 31.12.2026, the data are complete, cause unknown):
+       take that one here and drop it; its code stays in S.spare */
+    struct hdr h = { { 0 }, 64, 0, 0, 1, 2, 0, 0 }; capture(&h); S.spare = h.err; S.captures = 0;
     S.phase = 2;
     attach(0);
     R(RCC + 0x1C) |= 1u << 23;            /* USB clock */

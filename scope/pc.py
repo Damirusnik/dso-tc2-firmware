@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Talk to the scope firmware over USB (1209:0001). Needs pyserial, Pillow for the picture.
+  pc.py info                 version, clock, errors
+  pc.py screen OUT.png [KEYS]  the scope screen; keys: < > time, - + volts, _ run/stop, m next item, l layout
+  pc.py link [MB]            counting pattern: integrity and speed
+  pc.py trim                 try all oscillator trim values, keep the best
+  pc.py pc14                 speed of pin PC14, only if the pin is free
+  pc.py reset                software reset, then the reset flags (flash build only: the RAM build would not come back)
+  pc.py all OUT.png          info, link 1 MB, trim, screen, pc14
+  pc.py --selftest           no hardware"""
+import struct, sys, time
+
+HDR = struct.Struct("<4s6Ii")
+
+def port(wait=0):
+    from serial.tools import list_ports
+    t = time.time()
+    while True:
+        p = next((p.device for p in list_ports.comports() if (p.vid, p.pid) == (0x1209, 1)), None)
+        if p or time.time() - t > wait: return p or sys.exit("device 1209:0001 not found")
+        time.sleep(.2)
+
+def connect(wait=0):
+    import serial
+    d = port(wait)
+    for i in range(20):                                       # just plugged in: the system may still be setting up the rights
+        try: s = serial.Serial(d, 115200, timeout=.1); break
+        except (serial.SerialException, PermissionError):
+            if i == 19: raise
+            time.sleep(.2)
+    s.reset_input_buffer()
+    while s.read(4096): pass                                  # leftovers of an interrupted transfer
+    s.timeout = 5; return s
+
+def line(s, c):
+    s.write(c.encode() + b"\n"); r = s.readline().decode("ascii", "replace").strip()
+    return r or sys.exit(f"no answer to {c!r}")
+
+def block(s, c, kind):
+    s.write(c.encode() + b"\n"); h = s.read(HDR.size)
+    if len(h) != HDR.size or h[:4] != b"N32" + kind: sys.exit(f"bad header after {c!r}: {h!r}")
+    f = HDR.unpack(h); d = s.read(f[1] * 2)
+    if len(d) != f[1] * 2: sys.exit(f"short data after {c!r}: {len(d)} of {f[1] * 2}")
+    return f, d
+
+def link(s, mb=1.0):
+    total = left = int(mb * 1e6) & ~1; bad = 0; t = time.time()
+    while left:
+        f, d = block(s, f"p {min(left, 65536)}", b"p"); left -= len(d)
+        bad += sum(x != (i * 40503 >> 3 & 0xFFFF) for i, x in enumerate(struct.unpack(f"<{len(d) // 2}H", d)))
+    dt = time.time() - t; return f"{total / 1e6:.2f} MB in {dt:.2f} s = {total / dt / 1e3:.0f} KB/s, wrong samples: {bad}"
+
+def rgb(d):
+    """palette (16 x RGB565), then 320x240 dots, 4 bits each, left dot in the high half"""
+    pal = [bytes(((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31)) for c in struct.unpack("<16H", d[:32])]
+    return b"".join(pal[b >> 4] + pal[b & 15] for b in d[32:])
+
+def screen(s, out, keys=""):
+    from PIL import Image
+    f, d = block(s, f"s {keys}".strip(), b"s")
+    if len(d) != 32 + 38400: sys.exit(f"wrong screen size {len(d)}")
+    Image.frombytes("RGB", (320, 240), rgb(d)).resize((960, 720), 0).save(out)
+    return f"{out}: measured and drawn in {f[2] / f[6]:.1f} ms, capture errors {f[3]}"
+
+def reset(s):
+    old = line(s, "i")
+    if " flash " not in old: sys.exit("not the flash build: after a reset the chip would start whatever is in its flash")
+    s.write(b"r\n"); s.flush(); time.sleep(.05); s.close(); time.sleep(1)
+    with connect(10) as n: new = line(n, "i")
+    f = int(new.split("flags=")[1])
+    names = [n for b, n in ((2, "pin"), (3, "power-on"), (4, "software"), (5, "watchdog"), (6, "window watchdog"), (7, "low power")) if f >> b & 1]
+    return f"{new}\nreset flags 0x{f:02x}: {', '.join(names) or 'none'}"
+
+def selftest():
+    import io, os, tempfile
+    from PIL import Image
+    class Fake(io.BytesIO):
+        def write(self, b):
+            c = b.decode().split(); self.__init__()
+            if c[0] == "p": n = int(c[1]) // 2; k, d = b"p", struct.pack(f"<{n}H", *(i * 40503 >> 3 & 0xFFFF for i in range(n)))
+            else: k, d = b"s", struct.pack("<16H", 0xF800, 0x07E0, *[0] * 14) + b"\x01" + bytes(38399)
+            super().write(HDR.pack(b"N32" + k, len(d) // 2, 720000, 0, 0, 0, 72000, 0) + d); self.seek(0)
+    assert "wrong samples: 0" in link(Fake(), .2)
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, "a.png"); assert "10.0 ms" in screen(Fake(), p); i = Image.open(p)
+        assert i.size == (960, 720) and i.getpixel((0, 0)) == (255, 0, 0) and i.getpixel((3, 0)) == (0, 255, 0) and i.getpixel((6, 0)) == (255, 0, 0)
+    print("ok")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]; w = a[0] if a else ""
+    if w == "--selftest": selftest()
+    elif w == "info": print(line(connect(), "i"))
+    elif w == "screen" and len(a) in (2, 3): print(screen(connect(), *a[1:]))
+    elif w == "link": print(link(connect(), *map(float, a[1:2])))
+    elif w in ("trim", "pc14"): print(line(connect(), w[0] if w == "trim" else "z"))
+    elif w == "reset": print(reset(connect()))
+    elif w == "all" and len(a) == 2:
+        s = connect(); s.timeout = 10
+        for n, f in (("info", lambda: line(s, "i")), ("trim", lambda: line(s, "t")), ("link", lambda: link(s)), ("screen", lambda: screen(s, a[1])), ("pc14", lambda: line(s, "z")), ("info", lambda: line(s, "i"))):
+            print(f"{n}: {f()}", flush=True)
+    else: sys.exit(__doc__)

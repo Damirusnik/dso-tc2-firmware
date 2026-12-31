@@ -99,7 +99,7 @@ def state(c, elf):
     a = next(int(l.split()[0], 16) for l in nm.splitlines() if l.split()[1:] in (["B", "S"], ["b", "S"]))
     names = ("magic phase pll_ok resets setups stalls sofs usb_err suspends configured trim tuned ppm fn rx tx captures cap_err spare "
              "reattach dtr tx_abort hse boot_flags").split()
-    d = dict(zip(names, struct.unpack(f"<{len(names)}I", c.read(a, 4 * len(names)))))
+    d = dict(zip(names, [c.r(a + 4 * i) for i in range(len(names))]))
     if d["magic"] != 0x54433201: sys.exit("our program is not running")
     d["ppm"] -= (d["ppm"] >> 31) << 32; d["boot_flags"] = hex(d["boot_flags"]); d["magic"] = hex(d["magic"]); print(d)
 

@@ -64,6 +64,14 @@ static int selftest(void)
         }
         if (gaps) bad += fail("gaps in the trace", gaps, 0);
     }
+    /* short pulses 47 us apart, as USB leaves them on an open input: the trace fills the whole width, the 1st, middle and last column too */
+    for (int gap = 100; gap < 2300; gap += 73) {
+        ui_defaults(&u); g.n = 2448;
+        for (uint32_t i = 0; i < g.n; i++) s[i] = 1585 + (i % gap < 4 ? 90 : i % gap < 8 ? -40 : (int)(i % 3));
+        measure(&g, &m); ui_draw(&u, &g, &m); int empty = 0;
+        for (int x = 0; x < W; x++) { int t = 0; for (int y = 20; y < 194; y++) { int c = fb[(y * W + x) / 2]; t |= (x & 1 ? c & 15 : c >> 4) == 6; } empty += !t; }
+        if (empty) { bad += fail("empty columns with rare pulses", empty, 0); break; }
+    }
     printf(bad ? "%d failures\n" : "ok\n", bad); return bad != 0;
 }
 int main(int c, char **v)
