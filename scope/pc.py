@@ -31,16 +31,24 @@ def connect(wait=0):
             if i == 19: raise
             time.sleep(.2)
     s.reset_input_buffer()
-    while s.read(4096): pass                                  # leftovers of an interrupted transfer
-    s.timeout = 5; return s
+    drain(s); s.timeout = 5; return s
+
+def drain(s):
+    """Leftovers of an interrupted transfer; they can start late, so wait for 0.3 s of silence."""
+    s.timeout, old, quiet = .1, s.timeout, 0
+    while quiet < 3: quiet = 0 if s.read(4096) else quiet + 1
+    s.timeout = old
 
 def line(s, c):
     s.write(c.encode() + b"\n"); r = s.readline().decode("ascii", "replace").strip()
     return r or sys.exit(f"no answer to {c!r}")
 
 def block(s, c, kind):
-    s.write(c.encode() + b"\n"); h = s.read(HDR.size)
-    if len(h) != HDR.size or h[:4] != b"N32" + kind: sys.exit(f"bad header after {c!r}: {h!r}")
+    for _ in range(2):
+        s.write(c.encode() + b"\n"); h = s.read(HDR.size)
+        if len(h) == HDR.size and h[:4] == b"N32" + kind: break
+        drain(s)
+    else: sys.exit(f"bad header after {c!r}: {h!r}")
     f = HDR.unpack(h); d = s.read(f[1] * 2)
     if len(d) != f[1] * 2: sys.exit(f"short data after {c!r}: {len(d)} of {f[1] * 2}")
     return f, d
@@ -112,6 +120,7 @@ def selftest():
     import io, os, tempfile
     from PIL import Image
     class Fake(io.BytesIO):
+        timeout = 5
         def write(self, b):
             c = b.decode().split(); self.__init__()
             if c[0] == "p": n = int(c[1]) // 2; k, d = b"p", struct.pack(f"<{n}H", *(i * 40503 >> 3 & 0xFFFF for i in range(n)))
@@ -121,6 +130,10 @@ def selftest():
     with tempfile.TemporaryDirectory() as t:
         p = os.path.join(t, "a.png"); assert "10.0 ms" in screen(Fake(), p); i = Image.open(p)
         assert i.size == (960, 720) and i.getpixel((0, 0)) == (255, 0, 0) and i.getpixel((3, 0)) == (0, 255, 0) and i.getpixel((6, 0)) == (255, 0, 0)
+    class Stale(Fake):                                        # the rest of an old frame comes first, once
+        old = b"3" * 5000
+        def write(self, b): super().write(b); d = self.old + self.getvalue(); self.old = b""; io.BytesIO.__init__(self, d)
+    assert frame(Stale())[1].size == (960, 720)
     class Broken(Fake):
         def write(self, b): raise OSError("unplugged")
     got = []
