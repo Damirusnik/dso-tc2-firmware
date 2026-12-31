@@ -75,7 +75,7 @@ static int item(const struct ui *u, int id, int x, int y, const char *s, int c)
     text(x + 4, y, s, c); return x + w;
 }
 
-void ui_defaults(struct ui *u) { u->run = 1; u->tb = 1; u->vd = 2; u->sel = 0; u->dc = 1; u->layout = LINE; u->bat_mv = 0; u->charging = 0; }
+void ui_defaults(struct ui *u) { u->run = 1; u->tb = 1; u->vd = 2; u->sel = 0; u->dc = 1; u->layout = PANEL; u->bat_mv = 0; u->charging = 0; }
 u32 ui_span_us(const struct ui *u) { return tbs[u->tb] * (W / DIV); }
 int ui_key(struct ui *u, char k)
 {

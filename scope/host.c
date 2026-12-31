@@ -46,7 +46,8 @@ static int selftest(void)
         for (int a = 0; a < 10; a++) { for (int b = 0; b < 8; b++) { measure(&g, &m); ui_draw(&u, &g, &m); ui_key(&u, '-'); } ui_key(&u, '>'); for (int b = 0; b < 8; b++) ui_key(&u, '+'); }
     }
     /* one division on the screen is one division of the signal */
-    ui_defaults(&u); u.tb = 1; g.n = square(40000, 3.6e6, 25000, 1790, 124.1, 0); measure(&g, &m); ui_draw(&u, &g, &m);
+    ui_defaults(&u); if (u.layout != PANEL) bad += fail("default layout", u.layout, PANEL);
+    u.layout = LINE; g.n = square(40000, 3.6e6, 25000, 1790, 124.1, 0); measure(&g, &m); ui_draw(&u, &g, &m);
     int top = 0, first = -1, second = -1;
     for (int y = 26; y < 212 && !top; y++) if ((fb[(y * W + 170) / 2] >> 4) == 6) top = y;             /* half swing 100 mV = 1 div */
     if (abs(top - (116 - 32)) > 1) bad += fail("height of one division", 116 - top, 32);
@@ -66,7 +67,7 @@ static int selftest(void)
     }
     /* short pulses 47 us apart, as USB leaves them on an open input: the trace fills the whole width, the 1st, middle and last column too */
     for (int gap = 100; gap < 2300; gap += 73) {
-        ui_defaults(&u); g.n = 2448;
+        ui_defaults(&u); u.layout = LINE; g.n = 2448;
         for (uint32_t i = 0; i < g.n; i++) s[i] = 1585 + (i % gap < 4 ? 90 : i % gap < 8 ? -40 : (int)(i % 3));
         measure(&g, &m); ui_draw(&u, &g, &m); int empty = 0;
         for (int x = 0; x < W; x++) { int t = 0; for (int y = 20; y < 194; y++) { int c = fb[(y * W + x) / 2]; t |= (x & 1 ? c & 15 : c >> 4) == 6; } empty += !t; }

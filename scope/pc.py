@@ -2,6 +2,8 @@
 """Talk to the scope firmware over USB (1209:0001). Needs pyserial, Pillow for the picture.
   pc.py info                 version, clock, errors
   pc.py screen OUT.png [KEYS]  the scope screen; keys: < > time, - + volts, _ run/stop, m next item, l layout
+  pc.py live                 the same screen in a window, live; needs tkinter. Left/right time, up/down volts, space run/stop,
+                             M next item, L layout, S save a picture, Esc close
   pc.py link [MB]            counting pattern: integrity and speed
   pc.py trim                 try all oscillator trim values, keep the best
   pc.py pc14                 speed of pin PC14, only if the pin is free
@@ -55,11 +57,46 @@ def rgb(d):
     pal = [bytes(((c >> 11) * 255 // 31, (c >> 5 & 63) * 255 // 63, (c & 31) * 255 // 31)) for c in struct.unpack("<16H", d[:32])]
     return b"".join(pal[b >> 4] + pal[b & 15] for b in d[32:])
 
-def screen(s, out, keys=""):
+def frame(s, keys=""):
     from PIL import Image
     f, d = block(s, f"s {keys}".strip(), b"s")
     if len(d) != 32 + 38400: sys.exit(f"wrong screen size {len(d)}")
-    Image.frombytes("RGB", (320, 240), rgb(d)).resize((960, 720), 0).save(out)
+    return f, Image.frombytes("RGB", (320, 240), rgb(d)).resize((960, 720), 0)
+
+KEYS = {"Left": "<", "Right": ">", "Up": "+", "Down": "-", "space": "_", "m": "m", "Cyrillic_softsign": "m", "l": "l", "Cyrillic_de": "l"}
+
+class Live:
+    """Fetches frames; after a broken link it keeps trying to connect again."""
+    def __init__(self, open_): self.open, self.s, self.keys, self.n, self.t = open_, None, "", 0, time.time()
+    def press(self, sym): self.keys += KEYS.get(sym, KEYS.get(sym.lower(), ""))
+    def step(self):
+        """(picture or None, title)"""
+        try:
+            if not self.s: self.s = self.open(); self.s.timeout = 1; self.n, self.t = 0, time.time()
+            k, self.keys = self.keys[:20], self.keys[20:]; f, im = frame(self.s, k); self.n += 1
+            return im, f"DSO-TC2 scope: {self.n / max(time.time() - self.t, .01):.0f} кадров/с" + (f", ошибка захвата {f[3]}" if f[3] else "")
+        except (OSError, SystemExit) as e:
+            try: self.s and self.s.close()
+            except OSError: pass
+            self.s = None; return None, f"DSO-TC2 scope: нет связи ({e})"
+
+def live():
+    import tkinter as tk
+    from PIL import ImageTk
+    w = tk.Tk(); lab = tk.Label(w, bg="black", width=960, height=720, bd=0); lab.pack(); v = Live(connect); w.last = None
+    def key(e):
+        if e.keysym == "Escape": w.destroy()
+        elif e.keysym.lower() in ("s", "cyrillic_yeru"):
+            if w.last: p = time.strftime("tc2-%Y%m%d-%H%M%S.png"); w.last.save(p); print("saved", p, flush=True)
+        else: v.press(e.keysym)
+    def tick():
+        im, title = v.step(); w.title(title)
+        if im: w.last = im; lab.img = ImageTk.PhotoImage(im); lab.config(image=lab.img)
+        w.after(5 if im else 700, tick)
+    w.bind("<Key>", key); w.lift(); w.focus_force(); w.after(10, tick); w.mainloop()
+
+def screen(s, out, keys=""):
+    f, im = frame(s, keys); im.save(out)
     return f"{out}: measured and drawn in {f[2] / f[6]:.1f} ms, capture errors {f[3]}"
 
 def reset(s):
@@ -84,6 +121,14 @@ def selftest():
     with tempfile.TemporaryDirectory() as t:
         p = os.path.join(t, "a.png"); assert "10.0 ms" in screen(Fake(), p); i = Image.open(p)
         assert i.size == (960, 720) and i.getpixel((0, 0)) == (255, 0, 0) and i.getpixel((3, 0)) == (0, 255, 0) and i.getpixel((6, 0)) == (255, 0, 0)
+    class Broken(Fake):
+        def write(self, b): raise OSError("unplugged")
+    got = []
+    class Log(Fake):
+        def write(self, b): got.append(b); super().write(b)
+    links = [Broken(), Log()]; v = Live(lambda: links.pop(0)); assert v.step()[0] is None                    # link lost, then back
+    for k in ("Left", "Up", "space", "L", "Cyrillic_softsign", "F5"): v.press(k)
+    assert v.step()[0].size == (960, 720) and got == [b"s <+_lm\n"] and v.step()[0] and got[1] == b"s\n"
     print("ok")
 
 if __name__ == "__main__":
@@ -91,6 +136,7 @@ if __name__ == "__main__":
     if w == "--selftest": selftest()
     elif w == "info": print(line(connect(), "i"))
     elif w == "screen" and len(a) in (2, 3): print(screen(connect(), *a[1:]))
+    elif w == "live": live()
     elif w == "link": print(link(connect(), *map(float, a[1:2])))
     elif w in ("trim", "pc14"): print(line(connect(), w[0] if w == "trim" else "z"))
     elif w == "reset": print(reset(connect()))
