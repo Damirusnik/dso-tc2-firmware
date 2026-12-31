@@ -19,16 +19,19 @@ static int fail(const char *what, double got, double want) { printf("FAIL %s: %.
 static int selftest(void)
 {
     struct sig g = { s, 0, 3600000, 3300 }; struct meas m; struct ui u; int bad = 0;
-    double fs[] = { 500, 1000, 12345, 50000, 100000, 400000 };
-    for (int i = 0; i < 6; i++) {
+    double fs[] = { 500, 1000, 12345, 50000, 100000, 400000, 800000, 1300000 };
+    for (int i = 0; i < 8; i++) {
         g.n = square(40000, 3.6e6, fs[i], 1790, 300, 0); measure(&g, &m);
         if (fabs(m.freq_hz / fs[i] - 1) > 2e-3) bad += fail("frequency", m.freq_hz, fs[i]);
         if (abs((int)m.vpp_mv - 483) > 2) bad += fail("swing", m.vpp_mv, 483);
-        if (m.trig < 0 || s[m.trig - 2] >= m.level || s[m.trig + 1] < m.level) bad += fail("trigger", m.trig, 0);
+        int fast = i > 5;                             /* fewer than 5 samples per period: the plain samples count, not their median */
+        if (m.trig < 0 || s[m.trig - 2 + fast] >= m.level || s[m.trig + 1 - fast] < m.level) bad += fail("trigger", m.trig, 0);
     }
     g.n = square(40000, 3.6e6, 50000, 1790, 150, 340000);                                           /* spikes, as in the recordings of 31.12.2026 */
     for (int i = 0; i < 40000; i += 170) s[i] = i % 340 ? 1200 : 2400;
     measure(&g, &m); if (fabs(m.freq_hz / 50000. - 1) > 2e-2 || m.vpp_mv > 260) bad += fail("signal with spikes", m.freq_hz, 50000);
+    for (int i = 0, k = 0; i < 40000; k = !k) for (int j = 3 + rand() % 90; j-- && i < 40000;) s[i++] = k ? 2300 : 1790;      /* no steady period, like a serial line */
+    measure(&g, &m); if (m.freq_hz) bad += fail("uneven signal must have no frequency", m.freq_hz, 0);
     for (int i = 0; i < 40000; i++) s[i] = i % 7200 < 20 ? 2300 : 1790;                               /* 0.3 % pulses, 500 Hz */
     measure(&g, &m); if (abs((int)m.freq_hz - 500) > 2) bad += fail("short pulses", m.freq_hz, 500);
     for (int i = 0; i < 40000; i++) s[i] = 1790 + rand() % 7;

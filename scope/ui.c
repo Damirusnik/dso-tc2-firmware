@@ -96,6 +96,25 @@ static u16 hist[4096];
 /* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
 static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
 static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
+/* rising edges with hysteresis; span = first to last edge in 1/256 sample; uneven = 1024 x variance of the period / its mean squared */
+enum { EVEN = 60 };                                 /* spread of the period up to about a quarter */
+struct edges { u32 count, uneven; u64 span; s32 trig; };
+static void edges(const struct sig *g, u32 level, u32 arm, int filter, struct edges *e)
+{
+    u64 last = 0, sq = 0; u32 armed = 0; e->count = 0; e->span = 0; e->trig = -1; e->uneven = 0xFFFFFFFF;
+    for (u32 i = 1, p = g->s[0]; i + 1 < g->n; i++) {
+        u32 v = filter ? med(g->s + i) : g->s[i], was = p; p = v;
+        if (v < arm) armed = 1;
+        else if (armed && v >= level) {
+            u64 t = (u64)(i - 1) * 256 + (was < level ? (level - was) * 256 / (v - was) : 0), d = t - last;
+            if (e->count++) { e->span += d; sq += d * d; }
+            last = t; armed = 0;
+            if (e->trig < 0 || near(i, g->n / 2) < near(e->trig, g->n / 2)) e->trig = i;      /* the edge nearest to the middle */
+        }
+    }
+    if (e->count > 1) { u64 r = (e->count - 1) * sq / ((e->span * e->span >> 10) + 1); e->uneven = r > 1024 ? (u32)(r - 1024) : 0; }
+}
+
 void measure(const struct sig *g, struct meas *m)
 {
     u32 lo = 0, hi = 4095, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
@@ -110,18 +129,12 @@ void measure(const struct sig *g, struct meas *m)
     m->vpp_mv = (hi - lo) * g->vref_mv / 4095; m->mean_mv = (u32)(sum * g->vref_mv / g->n / 4095);
     if (hi - lo < 12) return;                       /* about 10 mV: noise */
     for (u32 i = m->level, k = 0; i < 4096; i++) { k += hist[i]; m->duty = (k * 100 + g->n / 2) / g->n; }
-    u32 arm = m->level - (hi - lo) / 4, armed = 0, count = 0; u64 first = 0, last = 0;
-    for (u32 i = 1, p = g->s[0]; i + 1 < g->n; i++) {
-        u32 v = med(g->s + i), was = p; p = v;
-        if (v < arm) armed = 1;
-        else if (armed && v >= m->level) {
-            u32 q = was < m->level ? (m->level - was) * 256 / (v - was) : 0;      /* 1/256 of a sample */
-            last = (u64)(i - 1) * 256 + q; armed = 0;
-            if (!count++) first = last;
-            if (m->trig < 0 || near(i, g->n / 2) < near(m->trig, g->n / 2)) m->trig = i;      /* the edge nearest to the middle */
-        }
-    }
-    if (count > 1) m->freq_hz = (u32)(((u64)(count - 1) * g->rate * 256 + (last - first) / 2) / (last - first));
+    /* twice: every sample as it is, and the median of three against single spikes. The median swallows signals with fewer than about five
+       samples per period: then the plain count is far higher and still even. Uneven periods: no frequency, a wrong number is worse than none */
+    struct edges e[2]; edges(g, m->level, m->level - (hi - lo) / 4, 0, &e[0]); edges(g, m->level, m->level - (hi - lo) / 4, 1, &e[1]);
+    const struct edges *x = &e[e[0].uneven < EVEN && e[0].count * 2 > e[1].count * 3 ? 0 : 1];
+    m->trig = x->trig;
+    if (x->count > 1 && x->uneven < EVEN) m->freq_hz = (u32)(((u64)(x->count - 1) * g->rate * 256 + x->span / 2) / x->span);
 }
 
 static int ypos(const struct ui *u, const struct sig *g, s32 v16, s32 mid)       /* v16: sample x 16 */

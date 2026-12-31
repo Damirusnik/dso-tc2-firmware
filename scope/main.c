@@ -93,7 +93,7 @@ static void sof(void)
     if (S.tuned) return;
     if (S.nhist < 16) { S.histt[S.nhist] = S.trim; S.hist[S.nhist++] = p; }
     if (prev_ok && ((prev_ppm > 0) != (p > 0) || absi(p) >= absi(prev_ppm))) {
-        if (absi(prev_ppm) < absi(p)) set_trim(prev_trim);
+        if (absi(prev_ppm) < absi(p)) { set_trim(prev_trim); S.ppm = prev_ppm; }
         S.tuned = 1;
     } else if (S.trim == 0 || S.trim == 31 || S.nhist > 14) S.tuned = 2;
     else { prev_ok = 1; prev_ppm = p; prev_trim = S.trim; set_trim(S.trim + (p > 0 ? 1 : -1)); }
