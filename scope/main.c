@@ -57,6 +57,10 @@ static void delay_us(u32 us)        { u32 t = CYC; while (CYC - t < us * MHZ); }
 /* ---------- clock ---------- */
 static void clock_init(void)
 {
+    /* PWR register at +0xC, bit 0: until it is set, the bits this chip has beyond the STM32F103 do not take writes: PLL above x16, the ADC
+     * clock enable. It survives a system reset but not a power cycle, so without this the firmware only works after another one that sets it.
+     * Seen 31.12.2026: core at 12 instead of 72 MHz after power-on. The original firmware of the case does the same before its PLL setup. */
+    R(RCC + 0x1C) |= 1u << 28; (void)R(RCC + 0x1C); R(0x4000700C) |= 1; (void)R(0x4000700C);
     R(0x40022000) = (R(0x40022000) & ~7u) | 2;                       /* flash wait states, for safety */
     R(RCC) |= 1u << 16;                                              /* crystal: up to 50 ms, still on 8 MHz here */
     for (u32 t = CYC; !(R(RCC) & 1u << 17) && CYC - t < 400000;);
@@ -66,7 +70,7 @@ static void clock_init(void)
     R(RCC) |= 1u << 24;
     u32 w = wait_set(RCC, 1u << 25);
     if (w) { R(RCC + 4) |= 2; w = TMO; while ((R(RCC + 4) & 0xC) != 8 && --w); }
-    S.pll_ok = w != 0;
+    S.pll_ok = w && (R(RCC + 4) & 0x08FD0000u) == (S.hse ? 0x001D0000u : 0x08040000u);          /* the setting really took */
     S.trim = R(RCC) >> 3 & 31;
 }
 /* 16..31: each step up is about 0.35 % slower; going below 16 jumps by +3 % (measured 31.12.2026) */
@@ -386,7 +390,7 @@ static void command(void)
     if (line[0] == 'i') {
         outn = 0; puts_("DSO-TC2 scope 0.1"); puts_((u32)command >> 24 == 8 ? " flash" : " ram"); puts_(S.hse ? " crystal" : " internal"); putn(" ppm=", S.ppm); putn(" trim=", S.trim); putn(" tuned=", S.tuned);
         putn(" resets=", S.resets); putn(" usberr=", S.usb_err); putn(" sofs=", S.sofs); putn(" reattach=", S.reattach);
-        putn(" caperr=", S.cap_err); putn(" nmax=", NMAX); putn(" flags=", S.boot_flags >> 24); puts_("\r\n"); send(out, outn);
+        putn(" pll=", S.pll_ok); putn(" caperr=", S.cap_err); putn(" nmax=", NMAX); putn(" flags=", S.boot_flags >> 24); puts_("\r\n"); send(out, outn);
     } else if (line[0] == 't') scan_trim();
     else if (line[0] == 's') screen(p);
     else if (line[0] == 'z') pc14_test();

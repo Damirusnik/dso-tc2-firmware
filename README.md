@@ -36,6 +36,9 @@ N32 board: capture on PA1, trigger, measurements, USB serial port, the 320x240 s
 itself yet: no display output, no buttons. It runs from flash on a bare N32 board (2026-12-31): 1 MB over USB without errors at 710 KB/s,
 capture at 3.6 MS/s, one screen measured and drawn in 16 to 21 ms. The texts on the screen are in Russian.
 
+After power-on the N32 ignores its own additions to the STM32F103 (PLL above x16, the ADC clock enable) until bit 0 of the PWR register
+0x4000700C is set. It survives a reset but not a power cycle, so a program can seem fine under the debugger and fail on its own.
+
 A software reset of the N32 also sets the pin reset flag, so it probably pulls NRST low. In the DSO-TC2 that line is shared with the
 MM32 and switches the device off.
 
