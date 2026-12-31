@@ -2,7 +2,7 @@
 #include "font.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef uint64_t u64;
 
-uint8_t fb[W * HT / 2];
+uint8_t fb[W * STRIP / 2]; int ui_top;
 enum { BLACK, GRID, AXIS, BAR, GREY, WHITE, TRACE, TRIG, OK, STOP, INFO, SEL };
 #define C(r, g, b) ((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3)
 const u16 palette[16] = { C(0, 0, 0), C(40, 52, 60), C(80, 100, 112), C(16, 40, 64), C(150, 165, 175), C(255, 255, 255),
@@ -15,12 +15,18 @@ static const u16 tbs[] = { 5, 10, 20, 50, 100, 200, 500, 1000 }, vds[] = { 20, 5
 
 static void dot(int x, int y, int c)
 {
-    if ((unsigned)x >= W || (unsigned)y >= HT) return;
+    y -= ui_top;
+    if ((unsigned)x >= W || (unsigned)y >= STRIP) return;
     u8 *p = &fb[(y * W + x) / 2]; *p = x & 1 ? (*p & 0xF0) | c : (*p & 0x0F) | c << 4;
 }
-static void box(int x, int y, int w, int h, int c) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) dot(i, j, c); }
+static void box(int x, int y, int w, int h, int c) 
+{
+    int end = y + h < ui_top + STRIP ? y + h : ui_top + STRIP;
+    for (int j = y > ui_top ? y : ui_top; j < end; j++) for (int i = x; i < x + w; i++) dot(i, j, c);
+}
 static int text(int x, int y, const char *s, int c)
 {
+    if (y >= ui_top + STRIP || y + 16 <= ui_top) { while (*s++) x += 8; return x; }
     for (; *s; s++, x += 8) for (int j = 0; j < 16; j++) for (int i = 0; i < 8; i++)
         if ((u8)*s >= 32 && font[(u8)*s - 32][j] & 0x80 >> i) dot(x + i, y + j, c);
     return x;
@@ -92,7 +98,8 @@ int ui_key(struct ui *u, char k)
 
 /* Low and high levels leave out the outer 1 % of the samples on each side: single spikes used to hide most edges of a real signal.
    Level is half way between them, a crossing counts only after the signal went a quarter of the swing below it. */
-static u16 hist[4096];
+enum { BINS = 4096 >> HSHIFT };
+static u16 hist[BINS];
 /* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
 static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
 static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
@@ -117,18 +124,19 @@ static void edges(const struct sig *g, u32 level, u32 arm, int filter, struct ed
 
 void measure(const struct sig *g, struct meas *m)
 {
-    u32 lo = 0, hi = 4095, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
+    u32 lo = 0, hi = BINS - 1, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
     m->freq_hz = 0; m->trig = -1; m->level = 2048; m->vpp_mv = 0; m->mean_mv = 0; m->duty = 0;
     if (!g->n || g->n > 65535) return;
-    for (u32 i = 0; i < 4096; i++) hist[i] = 0;
-    for (u32 i = 0; i < g->n; i++) { u32 v = g->s[i] & 4095; hist[v]++; if (v < min) min = v; if (v > max) max = v; sum += v; }
+    for (u32 i = 0; i < BINS; i++) hist[i] = 0;
+    for (u32 i = 0; i < g->n; i++) { u32 v = g->s[i] & 4095; hist[v >> HSHIFT]++; if (v < min) min = v; if (v > max) max = v; sum += v; }
     for (k = hist[0]; k <= cut; k += hist[++lo]);
-    for (k = hist[4095]; k <= cut; k += hist[--hi]);
+    for (k = hist[BINS - 1]; k <= cut; k += hist[--hi]);
+    lo = (lo << HSHIFT) + ((1 << HSHIFT) >> 1); hi = (hi << HSHIFT) + ((1 << HSHIFT) >> 1);
     if (hi < lo + 12 && max - min > 40) { lo = min; hi = max; }                      /* pulses shorter than 1 % of the time */
     m->level = (lo + hi) / 2;
     m->vpp_mv = (hi - lo) * g->vref_mv / 4095; m->mean_mv = (u32)(sum * g->vref_mv / g->n / 4095);
     if (hi - lo < 12) return;                       /* about 10 mV: noise */
-    for (u32 i = m->level, k = 0; i < 4096; i++) { k += hist[i]; m->duty = (k * 100 + g->n / 2) / g->n; }
+    for (u32 i = m->level >> HSHIFT, k = 0; i < BINS; i++) { k += hist[i]; m->duty = (k * 100 + g->n / 2) / g->n; }
     /* twice: every sample as it is, and the median of three against single spikes. The median swallows signals with fewer than about five
        samples per period: then the plain count is far higher and still even. Uneven periods: no frequency, a wrong number is worse than none */
     struct edges e[2]; edges(g, m->level, m->level - (hi - lo) / 4, 0, &e[0]); edges(g, m->level, m->level - (hi - lo) / 4, 1, &e[1]);
