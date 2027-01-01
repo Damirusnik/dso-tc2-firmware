@@ -17,7 +17,7 @@ import os, struct, sys, time
 HDR = struct.Struct("<4s6Ii")
 INFO = struct.Struct("<7I9i12B2H4B2I")
 NAMES = ("mode tb_us mv_div rate freq duty n zero gain level pos lo hi mean rms trig run tb vd sel ac x10 fall tmode waiting level_auto roll mid "
-         "bat head khz duty_out spare1 spare2 seq page").split()
+         "bat head khz duty_out held spare seq page").split()
 MODES = {"menu": 0, "scope": 1, "tester": 2}
 
 

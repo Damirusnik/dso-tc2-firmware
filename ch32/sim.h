@@ -174,10 +174,13 @@ static int send(const void *v, u32 n) { return send_part(v, n, 0); }
 static void ep_tx(u32 n, u32 st) { u8 b[64]; (void)n; (void)st; for (int i = 0; i < 64; i++) b[i] = pmem[(E1T + (i & ~1)) & 0x1FF] >> (i & 1) * 8; usb_out(b, 64); now += 4000; ep1_busy = 0; }
 static int usb_go(u32 n, u32 ep) { if (!S.configured || ep != bus_epoch) return 0; PM(10) = n; ep1_busy = 1; ep_tx(1, TX_VALID); return 1; }
 static void usb_start(void) { }
+static void line_done(void) { linen = 0; line_ready = 0; }
 static void usb_poll(void)
 {
     static u32 k; S.configured = 1; mm32_tester(); if (pty < 0 || ++k % 64) return;
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); double w = t.tv_sec - wall0.tv_sec + (t.tv_nsec - wall0.tv_nsec) * 1e-9, s = now / 72e6;
     if (s > w + .002) usleep((s - w) * 1e6); else if (s < w - .3) now += (uint64_t)((w - s - .1) * 72e6);
-    char c; while (!line_ready && read(pty, &c, 1) == 1) { S.rx++; if (c == '\n' || c == '\r') { if (linen) { line[linen] = 0; line_ready = 1; } } else if (linen < sizeof line - 1) line[linen++] = c; }
+    char c; while (!line_ready && read(pty, &c, 1) == 1) { S.rx++; if (c == '\n' || c == '\r') { if (linen) { line[linen] = 0; line_ready = 1; }
+        if (linen && *line == '~') { double f, pp, off; int k; if (sscanf(line + 1, "%d %lf %lf %lf", &k, &f, &pp, &off) == 4) sg.kind = k, sg.hz = f, sg.pp = pp, sg.off = off; linen = line_ready = 0; } }      /* mock.py changes the signal */
+        else if (linen < sizeof line - 1) line[linen++] = c; }
 }

@@ -45,10 +45,10 @@ static const u8 FILL cfg_desc[CFGLEN] = {
     7, 5, 0x81, 2, 64, 0, 0,  7, 5, 0x01, 2, 64, 0, 0 };
 static const char *const strs[] = { "", "DSO-TC2 project", "DSO-TC2 " NAME, "DSO-0001" };
 
-static u8 pkt[64], coding[7] = { 0x00, 0xC2, 0x01, 0, 0, 0, 8 }; static u8 *const sbuf = pkt;      /* names are shorter than one packet and copied at once */
+static u8 pkt[64], coding[7] = { 0x00, 0xC2, 0x01, 0, 0, 0, 8 }, sbuf[2 + 2 * 24];      /* one packet of text; a name */
 static const u8 *txp; static u32 txn, tx_zlp, newaddr, want_coding;
 static volatile u32 ep1_busy, bus_epoch;
-static volatile char line[48]; static volatile u32 linen, line_ready;
+static volatile char line[48]; static volatile u32 linen, line_ready; static u32 pkt_i, pkt_n;      /* part of the packet that is not read yet */
 
 static void ep0_next(void)                /* next piece of the answer on endpoint 0 */
 {
@@ -68,8 +68,19 @@ static void configure(void)
     bt(1, E1T, E1R); bt(2, E2T, 0x180);
     ep_open(1, 0x0000, TX_NAK, RX_VALID);
     ep_open(2, 0x0600, TX_NAK, 0);
-    ep1_busy = 0; linen = 0;
+    ep1_busy = 0; linen = 0; pkt_i = pkt_n = 0;
 }
+/* lines out of the last packet. The next packet is let in only when this one is used up: the computer may send the next command before the last one is done */
+static void usb_lines(void)
+{
+    while (pkt_i < pkt_n && !line_ready) {
+        char c = pkt[pkt_i++];
+        if (c == '\n' || c == '\r') { if (linen) { line[linen] = 0; line_ready = 1; } }
+        else if (linen < sizeof line - 1) line[linen++] = c;
+    }
+    if (pkt_n && pkt_i == pkt_n) { pkt_n = 0; ep_rx(1, RX_VALID); }
+}
+static void line_done(void) { __asm volatile("cpsid i" ::: "memory"); linen = 0; line_ready = 0; usb_lines(); __asm volatile("cpsie i" ::: "memory"); }
 static void setup(void)
 {
     u8 s[8]; pm_read(E0R, s, 8); S.setups++;
@@ -102,7 +113,9 @@ static void setup(void)
     else if ((type & 0x60) == 0x20) switch (req) {
         case 0x20: want_coding = 1; return;               /* seven bytes follow */
         case 0x21: ep0_send(coding, 7, len); return;
-        case 0x22: S.dtr = val; ep0_send(zero, 0, 0); return;
+        case 0x22:                        /* the port was closed: what is still unsent would be the first thing that the next program reads */
+            S.dtr = val; if (!(val & 1)) { bus_epoch++; ep1_busy = 0; linen = 0; ep_tx(1, TX_NAK); }
+            ep0_send(zero, 0, 0); return;
         case 0x23: ep0_send(zero, 0, 0); return;
     }
     S.stalls++; ep_tx(0, TX_STALL);
@@ -134,13 +147,7 @@ static void usb_irq(void)
             } else {
                 EP(n) = (r & KEEP) | 0x0080;
                 if (cnt > 64) cnt = 64;
-                pm_read(E1R, pkt, cnt); S.rx += cnt;
-                for (u32 i = 0; i < cnt; i++) {
-                    char c = pkt[i];
-                    if (c == '\n' || c == '\r') { if (linen && !line_ready) { line[linen] = 0; line_ready = 1; } linen = line_ready ? linen : 0; }
-                    else if (!line_ready) { if (linen < sizeof line - 1) line[linen++] = c; }
-                }
-                ep_rx(n, RX_VALID);
+                if (cnt) { pm_read(E1R, pkt, cnt); S.rx += cnt; pkt_i = 0; pkt_n = cnt; usb_lines(); } else ep_rx(1, RX_VALID);
             }
         }
         r = EP(n);

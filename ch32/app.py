@@ -5,7 +5,7 @@
   app.py --shots DIR         pictures of the three views from computed data
 Keys: arrows time and volts, space run/stop, A autoset, C coupling, X probe, T trigger mode, E edge, PageUp/PageDown level, S picture, Esc close.
 Files go to ~/tc2. The plot shows 10 x 8 divisions; the device itself shows 7.75 x 6."""
-import os, queue, sys, threading, time
+import os, queue, re, sys, threading, time
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import pc
@@ -17,7 +17,7 @@ DPI = 1.0                                                            # of the sc
 def size(w, h):
     """the picture, the plot inside it and the letters, all in proportion to the window"""
     global W, H, Z, LEFT, TOP, RIGHT, BOTTOM, F, FB
-    W, H = max(480, int(w)), max(300, int(h)); Z = max(min(W / 920, H / 560), .85 * DPI); LEFT, TOP, RIGHT, BOTTOM = z(78), z(40), z(38), z(34); F, FB = font(max(11, z(16))), font(max(12, z(18)), True)
+    W, H = max(480, int(w)), max(300, int(h)); Z = max(min(W / 920, H / 560), .85 * DPI); LEFT, TOP, RIGHT, BOTTOM = z(78), z(52), z(38), z(34); F, FB = font(max(11, z(16))), font(max(12, z(18)), True)
 size(920, 560)
 MODE = ("АВТО", "НОРМ", "ОДИН")
 
@@ -35,18 +35,15 @@ def base():
     im = Image.new("RGB", (W, H), BG); return im, ImageDraw.Draw(im)
 
 def numbers(i, v):
-    """texts for the line above the plot, from the samples themselves (the device counts the frequency)"""
-    f = i["freq"]; out = [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---")] + ([("Заполн.", f"{i['duty']} %")] if f else [])
-    if len(v): out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В")), ("Действ.", unit(i["rms"] / 16 * i["scale"], "В")), ("Мин", unit(v.min(), "В")), ("Макс", unit(v.max(), "В"))]
-    elif i["roll"]: out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В"))]
-    return out
+    """texts for the line above the plot, from the samples themselves (the device counts the frequency). Always the same eight: no value moves when another one comes or goes"""
+    f, ok = i["freq"], len(v) > 0; any_ = ok or i["roll"]; volt = lambda x, on=ok: unit(x, "В") if on else "---"
+    return [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---"), ("Размах", volt((i["hi"] - i["lo"]) * i["scale"], any_)), ("Среднее", volt(i["mean"] / 16 * i["scale"], any_)),
+            ("Действ.", volt(i["rms"] / 16 * i["scale"])), ("Мин", volt(v.min() if ok else 0)), ("Макс", volt(v.max() if ok else 0)), ("Заполн.", f"{i['duty']} %" if f else "---")]
 
 def header(d, items):
-    x = z(8)
-    for name, val in items:
-        wide = d.textlength(name, F) + z(5)
-        if x + wide + d.textlength(val, FB) > W: break
-        d.text((x, TOP // 2), name, DIM, F, anchor="lm"); d.text((x + wide, TOP // 2), val, INK, FB, anchor="lm"); x += wide + d.textlength(val, FB) + z(13)
+    """name above value, every pair in a column of its own; the columns depend only on the width of the window"""
+    n = max(1, min(8, int((W - z(8)) // (d.textlength("-88,8 мкВ", FB) + z(8)))))
+    for k, (name, val) in enumerate(items[:n]): x = z(8) + k * (W - z(8)) / n; d.text((x, TOP * .27), name, DIM, F, anchor="lm"); d.text((x, TOP * .68), val, INK, FB, anchor="lm")
 
 def note(d, x, q, text):
     """a small label beside the cursor"""
@@ -129,9 +126,14 @@ def tester(pg):
 
 def missing(text):
     """(parts of the window that the program in the device has no code for, a line about it). `text` is its answer to i; the trials in RAM are called ram1, ram2, ram4, ram8"""
-    p = int(text.split(" ram")[1][:1]) if " ram" in text else 15
+    p = re.search(r" ram(\d+)", text); p = int(p[1]) if p else 15
     off = [(n, k) for n, k, has in (("осциллографа", "signal spectrum run t- t+ v- v+ ac x10 edge l+ l- p+ p- home csv", p & 13), ("тестера", "tester", p & 2), ("автонастройки", "auto", p & 1), ("режимов запуска", "mode", p & 4), ("калибровки", "zero", p & 1), ("записи", "rec", p & 8)) if not has]
     return {b for _, k in off for b in k.split()}, f"Пробная программа {p}: в ней нет " + ", ".join(n for n, _ in off) if off else ""
+
+def kept(old, i, raw):
+    """In NORMAL the device waits for the next event in the memory of the last one: `held`, no samples. The window goes on showing its own copy, with the new state"""
+    if not i["held"] or not old or old[0]["roll"] or not old[0]["n"]: return [i, raw]
+    return [old[0] | {k: i[k] for k in ("mode", "run", "waiting", "tmode", "fall", "level", "level_auto", "pos", "tb", "tb_us", "vd", "mv_div", "sel", "bat", "khz", "duty_out", "held", "seq")}, old[1]]
 
 class Link(threading.Thread):
     """Talks to the device beside the window. `want` takes calls; results come out of `got` as (kind, ...)."""
@@ -144,7 +146,8 @@ class Link(threading.Thread):
         s, seen, last = None, 0, -1
         while not self.end:
             try:
-                if not s: s = self.open(); s.timeout = 2; seen, last = 0, -1; self.got.put(("link", pc.line(s, "i")))
+                if not s: s = self.open(); s.timeout = 2; seen, last = 0, -1; t = pc.line(s, "i"); self.got.put(("link", t))
+                if " ram16" in t: raise pc.Lost("в приборе пробная программа 16, она для PulseView")
                 if not self.want.empty(): self.want.get()(s); continue
                 with self.lock: k, self.keys = self.keys[:16], self.keys[16:]
                 i, raw = pc.data(s, k)
@@ -250,7 +253,7 @@ def window():
             while True:
                 k, *a = link.got.get_nowait()
                 if k == "data":
-                    i = a[0]; new = True; st["data"] = a; st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с") + "/дел"); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В") + "/дел")
+                    i = a[0]; new = True; st["data"] = kept(st["data"], *a); st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с") + "/дел"); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В") + "/дел")
                     B["ac"].config(text="AC" if i["ac"] else "DC"); B["x10"].config(text="X10" if i["x10"] else "X1"); B["mode"].config(text=MODE[i["tmode"] % 3]); B["edge"].config(text="Спад" if i["fall"] else "Фронт")
                     if i["mode"] == st["want"]: st["want"] = None
                     if st["want"] is None:
@@ -308,6 +311,9 @@ def selftest():
         size(w, h); im = scope(*fake(waiting=1)); q = yellow(im); assert im.size == (W, H) == (w, h) and q[:, 0].min() >= TOP and q[:, 0].max() <= H - BOTTOM and q[:, 1].min() >= LEFT - 2 and q[:, 1].max() <= W - RIGHT + 2
         assert np.argwhere((np.asarray(im)[TOP:TOP + z(30), LEFT:LEFT + z(160)] == (255, 140, 0)).all(2)).size > 20; spectrum(*fake(), (w // 2, h // 2)); scope(*rolled()); assert tester(pc.Page()).size == (w, h)
     assert missing("DSO-TC2 0.2 ch32 flash mhz=72") == (set(), ""); off, t = missing("DSO-TC2 0.2 ch32 ram4 nmax=456"); assert "rec" in off and "auto" in off and "mode" not in off and "signal" not in off and "записи" in t; assert "rec" not in missing("DSO-TC2 0.2 ch32 ram8 nmax=900")[0]
+    a, raw = fake(); empty = dict(a, n=0, held=1, waiting=1, trig=-1, lo=0, level=7); b, r = kept([a, raw], empty, b""); assert r == raw and (b["n"], b["lo"], b["trig"], b["waiting"], b["level"]) == (a["n"], a["lo"], a["trig"], 1, 7)      # the last event stays
+    assert kept([a, raw], dict(empty, held=0), b"")[1] == b"" and kept(None, empty, b"")[1] == b"" and kept([a, raw], a, b"new")[1] == b"new"
+    top = lambda **k: np.asarray(scope(*fake(**k)))[:TOP]; p, q = top(freq=950, duty=9), top(freq=1000, duty=50); n = W - z(8); x = np.flatnonzero((p != q).any((0, 2))) - z(8); assert len(x) and set((x // (n / 8)).astype(int)) == {0, 1, 7}, x      # 950 Hz -> 1,00 kHz moves nothing else
     class Port:                                                       # link lost, found again, the keys arrive
         timeout, log, dead = 2, [], [1]
         def write(self, b):

@@ -1,6 +1,7 @@
-/* Tests and pictures on the computer.  host --selftest   host OUT.565 KEYS [samples.u16 rate]   host OUT.565 menu N | gen KHZ DUTY SEL | note */
+/* Tests and pictures on the computer.  host --selftest   host OUT.565 KEYS [samples.u16 rate]   host OUT.565 state NAME=VALUE... (struct ui; hz pp off duty)   host OUT.565 menu N | gen KHZ DUTY SEL | note */
 #include "ui.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,8 +85,28 @@ static int selftest(void)
     for (int i = 0; i < 300; i++) ui_roll(&u, -90, 90);
     WHOLE((ui_draw(&u, &g, &m), ui_roll(&u, -90, 90), ui_roll(&u, -90, 90))); { int wrong = 0, all = colour(200, 60, 200, 180, 6); for (int x = 0, at = 600 % 248; x < 248; x++) wrong += colour(x, 60, x, 180, 6) != (x >= at && x < at + 6 ? 0 : all); CHECK(!wrong && all > 50, "the gap leans: %d wrong columns, %d dots", wrong, all); }
     /* the arrow of 0 V: marked when it is chosen, also at 0, with the distance from the middle; no mark otherwise */
-    for (int pos = -900; pos <= 900; pos += 300) { ui_defaults(&u); u.pos = pos; g = make(&u, SINE, 2000, 2000, 0, .5, 0, 1576); measure(&u, &g, &m); draw(&u, &g, &m); CHECK(!colour(0, 21, 60, 215, 11), "mark without a choice");
-        u.sel = T_POS; draw(&u, &g, &m); int y = 116 + pos * 32 / 100; y = y < 29 ? 29 : y > 203 ? 203 : y; CHECK(colour(0, y - 9, 40, y + 9, 11) > 250 && colour(1, y - 6, 6, y + 6, 5) >= 36, "zero arrow at %d: %d dots, %d white", pos, colour(0, y - 9, 40, y + 9, 11), colour(1, y - 6, 6, y + 6, 5)); }
+    for (int pos = -900; pos <= 900; pos += 300) { ui_defaults(&u); u.pos = pos; g = make(&u, SINE, 2000, 2000, 0, .5, 0, 1576); measure(&u, &g, &m); u.sel = -1; g.n = 0; draw(&u, &g, &m); CHECK(!colour(0, 21, 60, 215, 11), "mark without a choice");
+        u.sel = T_POS; draw(&u, &g, &m); int y = 116 + pos * 32 / 100; y = y < 20 ? 20 : y > 211 ? 211 : y; CHECK(colour(0, y - 9, 12, y + 9, 11) > (y > 30 && y < 200 ? 115 : 50) && colour(0, y - 6, 6, y + 6, 5) >= (y > 30 && y < 200 ? 25 : 12), "zero arrow at %d: %d dots, %d white", pos, colour(0, y - 9, 40, y + 9, 11), colour(1, y - 6, 6, y + 6, 5)); }
+    /* every item keeps to its place in the bars: another value changes no dot outside it, whatever the texts are */
+    for (int k = 0; k < 4000; k++) {
+        static uint8_t was[HT][W]; ui_defaults(&u); u.layout = k % 3; u.sel = k % (ITEMS + 1) - 1; g = (struct sig){ s, 0, 1, ZERO, GAIN }; u.level_auto = 0; u.bat_mv = 3900;
+        u.tb = rand() % 17; u.vd = rand() % 10; u.x10 = rand() & 1; u.ac = rand() & 1; u.fall = rand() & 1; u.mode = rand() % 3; u.level = rand() % 1801 - 900; u.pos = (rand() % 73 - 36) * 25; m = (struct meas){ .level = u.level, .trig = -1 }; draw(&u, &g, &m); memcpy(was, full, sizeof was);
+        int id = rand() % ITEMS, more = 0;
+        if (id == T_TIME) u.tb = rand() % 17; else if (id == T_VOLT) u.vd = rand() % 10, more = 1; else if (id == T_COUP) u.ac ^= 1; else if (id == T_PROBE) u.x10 ^= 1, more = 1; else if (id == T_EDGE) u.fall ^= 1; else if (id == T_MODE) u.mode = rand() % 3; else if (id == T_LEVEL) m.level = u.level = rand() % 1801 - 900; else u.pos = (rand() % 73 - 36) * 25;
+        draw(&u, &g, &m); int out = 0, ox = 0, oy = 0;
+        for (int y = 0; y < HT; y++) if (y < 19 || y > 214) for (int x = 0; x < W; x++) if (full[y][x] != was[y][x]) {
+            int in = 0; for (int i = 0; i < ITEMS; i++) if (i == id || (more && (i == T_VOLT || i == T_POS || i == T_LEVEL)) || (id == T_TIME && (i == T_MODE || i == T_EDGE || i == T_LEVEL))) in |= x >= place[i].x && x < place[i].x + place[i].w && y >= place[i].y - 1 && y < place[i].y + 16;
+            out += !in; if (!in) ox = x, oy = y; }
+        CHECK(!out, "item %d changed %d dots outside its place, one at %d, %d (layout %d)", id, out, ox, oy, u.layout); if (bad > 20) break;
+    }
+    /* the edge turns over with either key */
+    ui_defaults(&u); u.sel = T_EDGE; for (int k = 0; k < 6; k++) { int f = u.fall; ui_adjust(&u, k & 1 ? 1 : -1); CHECK(u.fall == !f, "edge"); }
+    /* OK reaches every item, in the arrangement with two rows with the long press between them; the long press goes back where it was */
+    { int seen = 0; ui_defaults(&u); for (int k = 0; k < 30; k++) { seen |= 1 << u.sel; ui_ok(&u, BARS == 4 && k == 9); } CHECK(seen == (1 << ITEMS) - 1, "items reached: %x", seen);
+      if (BARS == 4) { ui_defaults(&u); ui_ok(&u, 0); CHECK(u.sel == T_VOLT, "time, OK: %d", u.sel); ui_ok(&u, 1); CHECK(u.sel == T_LEVEL, "long OK: %d", u.sel); u.level_auto = 0; u.pos = 50; CHECK(ui_back(&u) && u.level_auto && u.pos == 50, "level back"); ui_ok(&u, 0); ui_ok(&u, 1); CHECK(u.sel == T_VOLT && !ui_back(&u), "long OK again: %d", u.sel); ui_ok(&u, 1); CHECK(u.sel == T_POS && ui_back(&u) && !u.pos, "and again: %d", u.sel); } }
+    /* a held event: no new samples, the picture stays and follows the position */
+    { ui_defaults(&u); g = make(&u, SQUARE, 1000, 2000, 0, .5, 0, N); measure(&u, &g, &m); draw(&u, &g, &m); int a = colour(100, 21, 240, 210, 6); u.held = 1; for (int i = 0; i < N; i++) s[i] = rand() & 4095; draw(&u, &g, &m); int b = colour(100, 21, 240, 210, 6);
+      int top = 0, low = 0; for (int y = 21; y < 210 && !top; y++) if (colour(100, y, 240, y, 6) > 40) top = y; u.pos = 100; draw(&u, &g, &m); for (int y = 21; y < 210 && !low; y++) if (colour(100, y, 240, y, 6) > 40) low = y; CHECK(a == b && a > 200 && low == top + 32, "held event: %d dots, then %d; row %d, then %d", a, b, top, low); }
     /* automatic setting: nothing to see at the slow rate does not end the search; the range is checked again when the frequency is found */
     { int step = 0, r = 1; ui_defaults(&u); m = (struct meas){ 0 }; while (r && step < 17 && (!step || u.tb)) r = ui_autoset(&u, &m, step++);
       CHECK(r && !u.tb, "a multiple of the slow rate taken for a direct voltage: time %d after %d steps", u.tb, step);
@@ -116,7 +137,24 @@ int main(int c, char **v)
     if (!strcmp(v[2], "menu")) { struct gen q = { 1, 50, 0 }; WHOLE(ui_menu(atoi(v[3]), &u, &q, 3900, 0)); }
     else if (!strcmp(v[2], "gen")) { struct gen q = { atoi(v[3]), atoi(v[4]), atoi(v[5]) }; WHOLE(ui_gen(&q)); }
     else if (!strcmp(v[2], "note")) WHOLE(ui_note("Калибровка нуля", "Отсоедините щуп, нажмите OK", "MENU - отмена"));
-    else {
+    else if (!strcmp(v[2], "state")) {                /* the scope in any state: for mock.py */
+        static const struct { const char *n; int o; } f[] = {
+#define F(x) { #x, offsetof(struct ui, x) / sizeof(int) }
+            F(run), F(tb), F(vd), F(layout), F(ac), F(x10), F(fall), F(mode), F(level), F(level_auto), F(pos), F(bat_mv), F(charging), F(waiting) };
+        static const struct { const char *n; int v; } it[] = { { "time", T_TIME }, { "volt", T_VOLT }, { "pos", T_POS }, { "level", T_LEVEL }, { "edge", T_EDGE }, { "mode", T_MODE }, { "coup", T_COUP }, { "probe", T_PROBE } };
+        double hz = 0, pp = -1, off = 0, duty = .4;
+        for (int i = 3; i < c; i++) {
+            char n[20] = ""; const char *e = strchr(v[i], '='); if (!e || e - v[i] > 19) return 2;
+            memcpy(n, v[i], e - v[i]); e++; double x = atof(e); int ok = 0;
+            if (!strcmp(n, "sel")) { u.sel = -1; ok = 1; for (unsigned k = 0; k < sizeof it / sizeof *it; k++) if (!strcmp(e, it[k].n)) u.sel = it[k].v; }
+            for (unsigned k = 0; k < sizeof f / sizeof *f; k++) if (!strcmp(n, f[k].n)) { ((int *)&u)[f[k].o] = (int)x; ok = 1; }
+            if (!strcmp(n, "hz")) hz = x, ok = 1; else if (!strcmp(n, "pp")) pp = x, ok = 1; else if (!strcmp(n, "off")) off = x, ok = 1; else if (!strcmp(n, "duty")) duty = x, ok = 1;
+            if (!ok) { printf("%s?\n", n); return 2; }
+        }
+        g = make(&u, pp == 0 ? DC : SQUARE, hz ? hz : 3.1 / (ui_tb_us(&u) * 10e-6), pp < 0 ? 3.3 * ui_mv_div(&u) : pp, off, duty, .03 * ui_mv_div(&u), N);
+        if (ui_rolls(&u)) { ui_roll_clear(); for (int i = 0; i < 400; i++) { int y = lrint(150 * sin(i / 20.)); ui_roll(&u, y - 6, y + 6); } }
+        measure(&u, &g, &m); draw(&u, &g, &m);
+    } else {
         for (const char *k = v[2]; *k; k++) ui_key(&u, *k == '_' ? ' ' : *k);
         if (c > 4) { FILE *f = fopen(v[3], "rb"); if (!f) return 1; int n = fread(s, 2, 70000, f); fclose(f); g = (struct sig){ s, n, atoi(v[4]), ZERO, GAIN }; }
         else g = make(&u, SQUARE, 3.1 / (ui_tb_us(&u) * 10e-6), 3.3 * ui_mv_div(&u), .4 * ui_mv_div(&u), .4, .03 * ui_mv_div(&u), N);

@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     @Volatile private var pipe: Pipe? = null
     @Volatile private var recording = false
     private var batMv = 0
+    @Volatile private var program = ""                                       // what the device calls itself; the trials in RAM are called ram1, ram2, ram4, ram8
     private var want = -1                                                    // the mode asked for, until the device is there
     private val dp get() = resources.displayMetrics.density
     private val usb get() = getSystemService(Context.USB_SERVICE) as UsbManager
@@ -105,7 +106,7 @@ class MainActivity : Activity() {
         b["mode"]?.text = arrayOf("АВТО", "НОРМ", "ОДИН")[i.trigMode.coerceIn(0, 2)]; b["edge"]?.text = if (i.fall) "Спад" else "Фронт"
     }
     fun show(c: Capture) {
-        plot.capture = c; labels(c.info); batMv = c.info.batMv
+        plot.capture = c.after(plot.capture); labels(c.info); batMv = c.info.batMv
         if (c.info.mode == want) want = -1
         if (want < 0 && c.info.mode != 0 && (c.info.mode == 2) != (plot.kind == PlotView.Kind.TESTER)) { plot.kind = if (c.info.mode == 2) PlotView.Kind.TESTER else PlotView.Kind.SIGNAL; tabs(); enable() }      // changed on the device
     }
@@ -126,6 +127,7 @@ class MainActivity : Activity() {
     }
     private fun record() {
         if (recording) { recording = false; return }
+        if (" ram" in program && " ram8" !in program) return say("В этой пробной программе записи нет, она в программе 8")
         ask("Запись без пропусков", "Длительность, с (1–120)", "10", "Частота выборки, кГц (36–530)", "140") { s, f ->
             if (s !in 1..120 || f !in 36..530) { say("От 1 до 120 с, от 36 до 530 кГц"); return@ask }
             recording = true; jobs.add { d ->
@@ -165,14 +167,15 @@ class MainActivity : Activity() {
             var fails = 0
             while (worker === t) {
                 try {
-                    val p = open(); pipe = p; val d = Tc2(p); p.drain(); val name = d.name(); runOnUiThread { say(name.substringBefore(" resets")) }
-                    var seen = 0; var last = -1; var first = true; fails = 0
+                    val p = open(); pipe = p; val d = Tc2(p); p.drain(); val name = d.name(); program = name; if (" ram16" in name) throw IOException("в приборе пробная программа 16, она для PulseView"); runOnUiThread { say(name.substringBefore(" resets")) }
+                    var seen = 0; var last = -1; var state = -1; var first = true; fails = 0
                     while (worker === t) {
                         val j = jobs.poll(); if (j != null) { j(d); continue }
                         val k = keys.toString().take(16); keys.delete(0, k.length); val c = d.data(k); val m = c.info.mode
                         if (m == 0 && first) { first = false; d.mode(if (plot.kind == PlotView.Kind.TESTER) 2 else 1); continue }     // it starts with its menu; opened later, the menu stays
                         if (m == 2) { val (n, raw) = d.page(seen); if (raw != null) { seen = n; runOnUiThread { show(raw) } }; Thread.sleep(100) } else if (c.info.seq == last && k.isEmpty()) Thread.sleep(20)
-                        if (c.info.seq != last || k.isNotEmpty() || m == 2) { last = c.info.seq; val done = java.util.concurrent.CountDownLatch(1); runOnUiThread { show(c); done.countDown() }; done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS) }
+                        val now = (if (c.info.run) 1 else 0) + (if (c.info.waiting) 2 else 0) + (if (c.info.held) 4 else 0)
+                        if (c.info.seq != last || now != state || k.isNotEmpty() || m == 2) { last = c.info.seq; state = now; val done = java.util.concurrent.CountDownLatch(1); runOnUiThread { show(c); done.countDown() }; done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS) }
                     }
                 } catch (e: IOException) {
                     pipe?.close(); pipe = null; if (worker !== t) return@Thread

@@ -47,7 +47,9 @@ class Info(b: ByteBuffer) {
     private val u8 = ByteArray(12).also { b.get(it) }
     val run = u8[0] != 0.toByte(); val ac = u8[4] != 0.toByte(); val x10 = u8[5] != 0.toByte(); val fall = u8[6] != 0.toByte(); val trigMode = u8[7].toInt(); val waiting = u8[8] != 0.toByte()
     val levelAuto = u8[9] != 0.toByte(); val roll = u8[10] != 0.toByte(); val mid = u8[11].toInt() and 255
-    val batMv = b.short.toInt() and 0xFFFF; val head = b.short.toInt() and 0xFFFF; val khz = b.get().toInt(); val dutyOut = b.get().toInt().also { b.short }
+    val batMv = b.short.toInt() and 0xFFFF; val head = b.short.toInt() and 0xFFFF; val khz = b.get().toInt(); val dutyOut = b.get().toInt()
+    /** NORMAL waits for the next event in the memory of the last one: no samples now, the last picture still counts */
+    val held = (b.get() != 0.toByte()).also { b.get() }
     val seq = b.int; val page = b.int
     /** volts per code at the probe tip; volts per division */
     val scale = mvDiv / 1000.0 / gain * (if (x10) 10 else 1)
@@ -55,8 +57,11 @@ class Info(b: ByteBuffer) {
     companion object { const val SIZE = 92 }
 }
 
-class Capture(val info: Info, val raw: ByteArray) {
-    val volts: DoubleArray by lazy { if (info.roll) DoubleArray(0) else DoubleArray(raw.size / 2) { ((raw[2 * it].toInt() and 255 or (raw[2 * it + 1].toInt() and 255 shl 8)) - info.zero) * info.scale } }
+/** [info] = state of the device now, [at] = what belongs to the samples */
+class Capture(val info: Info, val raw: ByteArray, val at: Info = info) {
+    val volts: DoubleArray by lazy { if (at.roll) DoubleArray(0) else DoubleArray(raw.size / 2) { ((raw[2 * it].toInt() and 255 or (raw[2 * it + 1].toInt() and 255 shl 8)) - at.zero) * at.scale } }
+    /** this one after [old]: while the device holds an event, the samples of the last capture stay */
+    fun after(old: Capture?): Capture = if (!info.held || old == null || old.at.roll || old.at.n == 0) this else Capture(info, old.raw, old.at)
 }
 
 class Recording(val rate: Double, val volts: DoubleArray, val fullScale: Double, val error: Int)
@@ -94,7 +99,7 @@ class Tc2(private val pipe: Pipe) {
     /** samples without a gap; [progress] gets 0..1 and ends the recording with false */
     fun record(seconds: Double, khz: Int, progress: (Double) -> Boolean): Recording {
         val (rate, samp, div) = RATES.last { it.first <= khz * 1000.0 + 1 || it === RATES.first() }; val bits = if (khz <= 220) 16 else 8; val per = if (bits == 8) 64 else 32; val blocks = (seconds * rate / per).toInt() + 1
-        pipe.write("w $samp $div $bits $blocks\n".toByteArray()); val h = head('w') ?: throw IOException("запись не началась"); if (h.err != 0) throw IOException("осциллограф не включён")
+        pipe.write("w $samp $div $bits $blocks\n".toByteArray()); val h = head('w') ?: throw IOException("непонятный ответ на запись"); if (h.err != 0) throw IOException("осциллограф не включён")
         var buf = ByteArray(minOf(blocks.toLong() * 64 + 32, 1 shl 20).toInt()); var n = 0; var stop = false; val whole = blocks.toLong() * 64 + 32
         while (n < whole) {
             val d = pipe.some(minOf(65536, whole - n).toInt()); if (n + d.size > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, n + d.size)); d.copyInto(buf, n); n += d.size

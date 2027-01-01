@@ -11,7 +11,19 @@ enum { W = 320, HT = 240 };
 #define HSHIFT 2                                   /* level histogram: one bin holds 1 << HSHIFT codes, 2 bytes per bin */
 #endif
 enum { LINE, PANEL, BIG, LAYOUTS };                /* where the readings go: one line, a panel on the right, large on top */
-enum { T_TIME, T_POS, T_VOLT, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };           /* what UP and DOWN change, OK takes the next one: around the screen, from the top over the left */
+/* what UP and DOWN change, OK takes the next one: in the order of their places in the two bars */
+#ifndef BARS
+#define BARS 3
+#endif
+#if BARS == 1                                      /* all but the time in the lower bar */
+enum { T_TIME, T_VOLT, T_POS, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };
+#elif BARS == 2                                    /* 0 V beside the time */
+enum { T_TIME, T_POS, T_VOLT, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };
+#elif BARS == 4                                    /* the two scales on top: OK goes between them; held for 0.7 s it goes to the other bar */
+enum { T_TIME, T_VOLT, T_POS, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };
+#else                                              /* time and trigger on top, the input below */
+enum { T_TIME, T_MODE, T_EDGE, T_LEVEL, T_VOLT, T_POS, T_COUP, T_PROBE, ITEMS };
+#endif
 enum { AUTO, NORMAL, SINGLE, MODES };
 enum { ZERO = 1792, GAIN = 100 };                  /* ADC code of 0 V, codes per division: the same in every range of the DSO-TC2 */
 struct ui {
@@ -19,7 +31,10 @@ struct ui {
     int sel, layout, ac, x10, fall, mode;          /* chosen item; layout; coupling; probe x10; falling edge; trigger mode */
     int level, level_auto, pos;                    /* trigger level and the value in the middle of the screen, ADC codes above 0 V */
     int bat_mv, charging, waiting;                 /* battery, 0 = not known; NORMAL or SINGLE without a trigger yet */
+    int held;                                      /* the last event stays on the screen, but its samples are gone: the buffer waits for the next one */
+    int other;                                     /* BARS 4: the item that was chosen last in the other bar */
 };
+struct ui_place { short x, y, w; }; extern const struct ui_place place[ITEMS];            /* where an item stands in the bars */
 struct sig { const uint16_t *s; uint32_t n, rate; int zero, gain; };                  /* 12-bit samples, samples per second */
 struct meas { uint32_t freq_hz, duty; int lo, hi, mean, rms, level, trig; };          /* codes above 0 V (mean, rms: x 16), duty in %, sample of the trigger or -1 */
 extern uint8_t fb[W * STRIP / 2];                  /* left dot of each pair in the high half */
@@ -27,6 +42,8 @@ extern int ui_top;                                 /* first row of the strip tha
 extern const uint16_t palette[16];                 /* RGB565 */
 void ui_defaults(struct ui *u);
 void ui_adjust(struct ui *u, int up);              /* UP: 1, DOWN: -1 */
+void ui_ok(struct ui *u, int held);                /* OK, short or long */
+int ui_back(struct ui *u);                         /* long TEST: the chosen level or position back to its start; 0 = nothing to do here, change the layout */
 int ui_key(struct ui *u, char k);                  /* '<' '>' time, '-' '+' volts, ' ' run/stop, 'm' next item, 'u' 'n' up and down, 'l' layout,
                                                       'c' coupling, 'x' probe, 'e' edge, 'r' trigger mode, 'H' 'J' level, 'P' 'O' position up and down, 'h' both
                                                       back; 1 = known key */

@@ -33,7 +33,7 @@ static void box(int x, int y, int w, int h, int c)
         if (i < x + w) dot(i, j, c);
     }
 }
-const unsigned char *ui_glyph(unsigned char c) { return font[fontmap[c < 32 ? 0 : c - 32]]; }
+const unsigned char *ui_glyph(unsigned char c) { int i = N(fontcode); while (i && fontcode[i - 1] != c) i--; return font[i]; }
 static int chars(int x, int y, const char *s, int c, int k)                         /* k = 1 or 2: size */
 {
     if (y >= ui_top + STRIP || y + 16 * k <= ui_top) { while (*s++) x += 8 * k; return x; }
@@ -82,12 +82,30 @@ static void battery(int mv, int charging)                                       
     if (charging) for (int i = 0; i < 6; i++) { dot(x + 11 - i / 2, 7 + i, WHITE); dot(x + 12 - i / 2, 7 + i, WHITE); }
     cat(num(t, p), "%"); text(x - 4 - 8 * len(t), 2, t, c);
 }
-/* a value in a bar; the one the arrow keys change gets a box */
-static int item(const struct ui *u, int id, int x, int y, const char *s, int c)
+/* a value in a bar; the one the arrow keys change gets a box. Each has a place of its own, as wide as its longest text: nothing moves when a value changes */
+enum { UPPER = 2, LOWER = 219 };
+const struct ui_place place[ITEMS] = {
+#if BARS == 1
+    [T_TIME] = { 92, UPPER, 64 }, [T_VOLT] = { 2, LOWER, 61 }, [T_POS] = { 63, LOWER, 76 }, [T_COUP] = { 139, LOWER, 22 }, [T_PROBE] = { 161, LOWER, 30 }, [T_MODE] = { 191, LOWER, 38 }, [T_EDGE] = { 229, LOWER, 18 }, [T_LEVEL] = { 247, LOWER, 72 },
+#elif BARS == 4
+    [T_TIME] = { 42, UPPER, 96 }, [T_VOLT] = { 142, UPPER, 96 }, [T_POS] = { 1, LOWER, 76 }, [T_COUP] = { 82, LOWER, 24 }, [T_PROBE] = { 110, LOWER, 32 }, [T_MODE] = { 158, LOWER, 40 }, [T_EDGE] = { 202, LOWER, 18 }, [T_LEVEL] = { 232, LOWER, 84 },
+#elif BARS == 2
+    [T_TIME] = { 92, UPPER, 64 }, [T_POS] = { 168, UPPER, 76 }, [T_VOLT] = { 1, LOWER, 62 }, [T_COUP] = { 67, LOWER, 24 }, [T_PROBE] = { 95, LOWER, 32 }, [T_MODE] = { 185, LOWER, 40 }, [T_EDGE] = { 227, LOWER, 18 }, [T_LEVEL] = { 247, LOWER, 72 },
+#else
+    [T_TIME] = { 42, UPPER, 64 }, [T_MODE] = { 108, UPPER, 40 }, [T_EDGE] = { 148, UPPER, 18 }, [T_LEVEL] = { 166, UPPER, 72 }, [T_VOLT] = { 1, LOWER, 62 }, [T_POS] = { 66, LOWER, 76 }, [T_COUP] = { 146, LOWER, 24 }, [T_PROBE] = { 174, LOWER, 32 },
+#endif
+};
+/* the arrow keys do nothing here: stopped, the samples belong to their range; the roll has no trigger */
+static int fixed(const struct ui *u, int id) { return ui_rolls(u) ? id == T_MODE || id == T_EDGE || id == T_LEVEL : !u->run && (id == T_VOLT || id == T_COUP || (id == T_TIME && u->held)); }
+static void item(const struct ui *u, int id, const char *s, int c)
 {
-    int w = 8 * len(s) + 8;
-    if (u->sel == id) { box(x, y - 1, w, 17, SEL); c = WHITE; }
-    text(x + 4, y, s, c); return x + w;
+    int x = place[id].x, y = place[id].y, sel = u->sel == id, off = fixed(u, id);
+    if (off) c = AXIS;
+    if (sel) { box(x, y - 1, place[id].w, 17, off ? AXIS : SEL); c = WHITE; }
+    if (id == T_POS) { for (int i = 0; i < 5; i++) box(x + 3 + i, y + 3 + i, 1, 9 - 2 * i, sel ? WHITE : INFO); x += 8; }          /* the arrow of 0 V */
+    if (id == T_EDGE) { c = off ? sel ? WHITE : AXIS : TRIG; box(x + 8, y + 2, 2, 11, c); box(x + (u->fall ? 2 : 8), y + 2, 8, 2, c); box(x + (u->fall ? 8 : 2), y + 11, 8, 2, c); }
+    if (BARS == 4 && id == T_LEVEL) { for (int i = 0; i < 6; i++) box(x + 9 - i, y + 7 - i, 1, 2 * i + 1, sel ? WHITE : off ? AXIS : TRIG); x += 8; }      /* the arrow of the level */
+    text(x + 4, y, s, c);
 }
 
 /* ---------- settings ---------- */
@@ -114,26 +132,42 @@ static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; 
 void ui_adjust(struct ui *u, int up)
 {
     switch (u->sel) {
-    case T_TIME: u->tb = clamp(u->tb + up, 0, ui_tb_last()); break;
+    case T_TIME: if (u->run || !u->held) u->tb = clamp(u->tb + up, 0, ui_tb_last()); break;
     case T_VOLT: if (u->run) u->vd = clamp(u->vd + up, 0, N(vds) - 1); break;                      /* stopped: the samples belong to their range */
     case T_LEVEL: u->level = clamp(u->level + 10 * up, -900, 900); u->level_auto = 0; break;      /* 0.1 division */
     case T_POS: u->pos = clamp(u->pos - 25 * up, -900, 900); break;                               /* UP moves the trace up */
     case T_COUP: if (u->run) u->ac = !u->ac; break;
     case T_PROBE: u->x10 = !u->x10; break;
-    case T_EDGE: u->fall = up < 0; break;
+    case T_EDGE: u->fall = !u->fall; break;
     case T_MODE: u->mode = (u->mode + MODES + up) % MODES; u->run = 1; break;
     }
+}
+void ui_ok(struct ui *u, int held)
+{
+#if BARS == 4
+    enum { TOP = 2 }; int s = u->sel;
+    if (held) { u->sel = u->other == s || !u->other ? (s < TOP ? T_LEVEL : T_TIME) : u->other; u->other = s; }
+    else u->sel = s < TOP ? (s + 1) % TOP : TOP + (s - TOP + 1) % (ITEMS - TOP);
+#else
+    if (held) { u->level_auto = 1; u->level = 0; u->pos = 0; } else u->sel = (u->sel + 1) % ITEMS;
+#endif
+}
+int ui_back(struct ui *u)
+{
+    if (BARS != 4 || (u->sel != T_LEVEL && u->sel != T_POS)) return 0;
+    if (u->sel == T_POS) u->pos = 0; else u->level_auto = 1, u->level = 0;
+    return 1;
 }
 int ui_key(struct ui *u, char k)
 {
     static const char set[] = "<>+-cxerHJPO", id[] = { T_TIME, T_TIME, T_VOLT, T_VOLT, T_COUP, T_PROBE, T_EDGE, T_MODE, T_LEVEL, T_LEVEL, T_POS, T_POS };
     static const signed char dir[] = { -1, 1, -1, 1, 1, 1, 1, 1, 1, -1, 1, -1 };
     for (int i = 0; i < 12; i++) if (k == set[i]) {
-        int s = u->sel; u->sel = id[i]; ui_adjust(u, k == 'e' && !u->fall ? -1 : dir[i]); u->sel = s; return 1;
+        int s = u->sel; u->sel = id[i]; ui_adjust(u, dir[i]); u->sel = s; return 1;
     }
     if (k == ' ') u->run = !u->run;
     else if (k == 'h') { u->level_auto = 1; u->level = 0; u->pos = 0; }
-    else if (k == 'm') u->sel = (u->sel + 1) % ITEMS;
+    else if (k == 'm') ui_ok(u, 0);
     else if (k == 'u' || k == 'n') ui_adjust(u, k == 'u' ? 1 : -1);
     else if (k == 'l') u->layout = ONLY_PANEL ? PANEL : (u->layout + 1) % LAYOUTS;
     else return 0;
@@ -221,12 +255,12 @@ static int ypos(const struct ui *u, const struct sig *g, s32 v16)               
     s32 y = MID - (v16 - u->pos * 16) * DIV / (g->gain * 16);
     return y < PY ? PY : y > PY + PH - 1 ? PY + PH - 1 : y;
 }
-static u8 lo[W], hi[W]; static s32 shown, gap0;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1 */
+static u8 lo[ONLY_PANEL ? W - 72 : W], hi[N(lo)]; static s32 shown, gap0, drawn;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1; position it was drawn for */
 static u32 head;                                     /* roll: the column after the newest one, counted from the first of the plot */
 static void trace(const struct ui *u, const struct sig *g, const struct meas *m)        /* once per picture, the strips only copy it */
 {
-    s32 trig = m->trig;
-    for (int x = 0; x < W; x++) lo[x] = 255, hi[x] = 0;
+    s32 trig = m->trig; drawn = u->pos;
+    for (int x = 0; x < N(lo); x++) lo[x] = 255, hi[x] = 0;
     if (g->n > 1) {
         u32 step = (u32)((u64)g->rate * tbs[u->tb] * 65536 / (1000000u * DIV));            /* samples per column, 16.16 */
         s32 half = (u32)(((u64)step * (PW / 2)) >> 16) + 2;
@@ -251,11 +285,14 @@ static void area(const struct ui *u)
     PX = 0; PW = u->layout == PANEL ? W - 72 : W; PY = u->layout == BIG ? BARH + 34 : BARH; PH = u->layout == BIG ? 5 * DIV : 6 * DIV;
     MID = PY + PH / 2; MIDX = PX + PW / 2;
 }
-void ui_roll_clear(void) { head = 0; for (int x = 0; x < W; x++) lo[x] = 255, hi[x] = 0; }
+/* the picture follows the position when there are no samples to draw it from: roll, held event. What was cut off at an edge stays there */
+static u8 move(u8 y, int d) { int v = y + d; return y == PY || v < PY ? PY : y == PY + PH - 1 || v > PY + PH - 1 ? PY + PH - 1 : v; }
+static void follow(const struct ui *u) { int d = (u->pos - drawn) * DIV / GAIN; drawn = u->pos; if (d) for (int x = PX; x < PX + PW; x++) if (lo[x] <= hi[x]) lo[x] = move(lo[x], d), hi[x] = move(hi[x], d); }
+void ui_roll_clear(void) { head = 0; for (int x = 0; x < N(lo); x++) lo[x] = 255, hi[x] = 0; }
 void ui_roll(const struct ui *u, int a, int b)
 {
     static const struct sig g = { 0, 0, 0, 0, GAIN };
-    area(u); int x = PX + head % PW; lo[x] = 255; hi[x] = 0;
+    area(u); follow(u); int x = PX + head % PW; lo[x] = 255; hi[x] = 0;
     if (a <= b) { lo[x] = ypos(u, &g, b * 16); hi[x] = ypos(u, &g, a * 16); }
     head = (head + 1) % PW;
 }
@@ -265,23 +302,20 @@ int ui_roll_rows(const u8 **a, const u8 **b, int *w, int *mid) { *mid = MID; *a 
 static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
 {
     int right = PX + PW, bot = PY + PH, last = bot < ui_top + STRIP ? bot : ui_top + STRIP, y;
-    if (!ui_top) gap0 = ui_rolls(u) ? head % PW : -99;                               /* columns come in between two strips too: the gap stays where it was, or it would lean */
-    if (ui_rolls(u)) shown = -1; else if (!ui_top && (!u->waiting || !g->n)) trace(u, g, m);       /* waiting: the buffer is being filled again, the last event stays */
+    if (!ui_top) gap0 = ui_rolls(u) ? (s32)(head % PW) : -99;                               /* columns come in between two strips too: the gap stays where it was, or it would lean */
+    if (ui_rolls(u)) shown = -1;
+    if (!ui_top) { if (!ui_rolls(u) && (!u->held || !g->n)) trace(u, g, m); else follow(u); }
     for (y = MID % DIV + (PY - MID % DIV + DIV - 1) / DIV * DIV; y < bot; y += DIV) if (y >= ui_top && y < last) for (int x = PX; x < right; x += 4) dot(x, y, GRID);
     for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (y = PY; y < bot; y += 4) dot(x, y, GRID);
     if (MID >= ui_top && MID < last) for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
     for (y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
-    y = ypos(u, g, 0); for (int i = 0; i < 5; i++) box(PX, y - 4 + i, i + 1, 1, INFO), box(PX, y + 4 - i, i + 1, 1, INFO);         /* 0 V */
+    y = ypos(u, g, 0); if (u->sel == T_POS) box(PX, y - 8, 9, 17, SEL);
+    for (int i = 0; i < 5; i++) box(PX + i, y - 4 + i, 1, 9 - 2 * i, u->sel == T_POS ? WHITE : INFO);         /* 0 V */
     for (int x = PX; x < right; x++) if (gap0 < 0 || (x - PX + PW - gap0) % PW >= 6) for (y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
     if (shown >= 0) for (int i = 0; i < 6; i++) box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG);
     if (!ui_rolls(u)) {
         y = ypos(u, g, m->level * 16); if (u->sel == T_LEVEL) box(right - 10, y - 8, 10, 17, SEL);
         for (int i = 0; i < 6; i++) box(right - 1 - i, y - i, 1, 2 * i + 1, u->sel == T_LEVEL ? WHITE : TRIG);
-    }
-    if (u->sel == T_POS) {                           /* the arrow of 0 V is the chosen item: with its distance from the middle, over the trace */
-        char t[16]; signed_value(t, ui_uv(u, g, -u->pos * 16), UV); y = clamp(ypos(u, g, 0), PY + 8, bot - 9);
-        box(PX, y - 8, 8 * len(t) + 14, 17, SEL); for (int i = 0; i < 6; i++) box(PX + 1 + i, y - 5 + i, 1, 11 - 2 * i, WHITE);
-        text(PX + 10, y - 7, t, WHITE);
     }
 }
 
@@ -294,7 +328,7 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
 
     box(0, 0, W, BARH - 1, BAR);
     text(4, 2, !u->run ? "СТОП" : u->waiting ? "ЖДУ" : "ПУСК", !u->run ? STOP : u->waiting ? TRIG : OK);
-    ui_value(t, tbs[u->tb], US); item(u, T_TIME, MIDX - 4 * len(t) - 4, 2, t, WHITE);
+    ui_value(t, tbs[u->tb], US); if (BARS == 4) cat(t + len(t), "/дел"); item(u, T_TIME, t, WHITE);
     if (!ONLY_PANEL) battery(u->bat_mv, u->charging);
 
     if (!ONLY_PANEL && u->layout == LINE) {                                                        /* readings over the lowest row of the plot */
@@ -315,16 +349,13 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
         big(4, BARH + 1, freq, INFO); big(W - 4 - 16 * len(vpp), BARH + 1, vpp, WHITE);
     }
 
-    y = PY + PH; box(0, y + 1, W, HT - y - 1, BAR); y += (HT - y - 16) / 2 + 1;
-    signed_value(t, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); x = item(u, T_VOLT, 2, y, t, TRACE);
-    x = item(u, T_COUP, x, y, u->ac ? "AC" : "DC", GREY);
-    x = item(u, T_PROBE, x, y, u->x10 ? "X10" : "X1", u->x10 ? TRIG : GREY);
+    y = PY + PH; box(0, y + 1, W, HT - y - 1, BAR);
+    signed_value(t, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); if (BARS == 4) cat(t + len(t), "/дел"); item(u, T_VOLT, t, TRACE);
+    signed_value(t, ui_uv(u, g, -u->pos * 16), UV); item(u, T_POS, t, INFO);
+    item(u, T_COUP, u->ac ? "AC" : "DC", GREY); item(u, T_PROBE, u->x10 ? "X10" : "X1", u->x10 ? TRIG : GREY);
     static const char *const mode[MODES] = { "АВТО", "НОРМ", "ОДИН" };
-    signed_value(t, ui_uv(u, g, m->level * 16), UV); x = W - 8 * len(t) - 10;
-    item(u, T_LEVEL, x, y, t, u->level_auto ? GREY : TRIG);
-    x -= 18; if (u->sel == T_EDGE) box(x, y - 1, 18, 17, SEL);
-    for (int i = 0; i < 6; i++) { int s = u->fall ? 12 - i : i; dot(x + (u->fall ? 9 : 3) + i, y + 12, TRIG); dot(x + 9, y + 12 - s + (u->fall ? 6 : 0) - (u->fall ? 6 - i : 0) * 0, TRIG); dot(x + (u->fall ? 3 : 9) + i, y + 6, TRIG); }
-    item(u, T_MODE, x - 42, y, mode[u->mode], GREY);
+    item(u, T_MODE, mode[u->mode], GREY); item(u, T_EDGE, "", 0);
+    signed_value(t, ui_uv(u, g, m->level * 16), UV); if (BARS == 4 && u->level_auto) cat(t, "середина"); item(u, T_LEVEL, t, u->level_auto ? GREY : TRIG);
 }
 
 /* ---------- autoset: one step per capture ---------- */

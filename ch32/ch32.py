@@ -2,11 +2,12 @@
 """Run the trial scope program in the RAM of the original CH32F103C8T6 of the DSO-TC2, over ST-Link or an Arduino Nano (nano-swd/).
 
 The flash is never written and the read protection is not touched. Switching the device off brings the vendor firmware back.
-Programs 1 and 4 need the device in oscilloscope mode: they take over the clock, the pins and the display as they are.
+All programs but 2 need the device in oscilloscope mode: they take over the clock, the pins and the display as they are.
 Program 2 sets up everything by itself: start it from the menu of the vendor firmware, or after a reset of the CH32.
 
   ch32.py check        read only: is it the CH32, are the pins and the clock as expected
-  ch32.py run 1|2|4    load build/ramN.bin and start it: 1 scope with ranges and autoset, 2 menu and tester, 4 trigger modes and roll
+  ch32.py run N        load build/ramN.bin and start it: 1 scope with ranges and autoset, 2 menu and tester, 4 trigger modes and roll,
+                       8 scope and recording, 16 scope for PulseView (SCPI)
   ch32.py state        counters of the running program
   ch32.py --nano PORT run 2    the same through the Nano, all commands above
   ch32.py --selftest   no hardware
@@ -15,7 +16,7 @@ import struct, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RAM, TOP, MAGIC, PARTS = 0x20000000, 0x20005000, 0x43483330, (1, 2, 4, 8)
+RAM, TOP, MAGIC, PARTS = 0x20000000, 0x20005000, 0x43483330, (1, 2, 4, 8, 16)
 A, B, C, RCC, DMA, TIM1, ADC = 0x40010800, 0x40010C00, 0x40011000, 0x40021000, 0x40020000, 0x40012C00, 0x40012400
 QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sampling and transfers, stopped before loading
 NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code mode pages page_err cmds "

@@ -77,12 +77,15 @@ class PlotView(c: Context) : View(c) {
             bmp.setPixels(page.px, 0, Page.W, 0, 0, Page.W, Page.H); val k = min(width / 320f, height / 240f); val x = (width - 320 * k) / 2; val y = (height - 240 * k) / 2; p.isFilterBitmap = false; c.drawBitmap(bmp, null, RectF(x, y, x + 320 * k, y + 240 * k), p); return
         }
         if (cap == null) { text(c, hint, width / 2f, height / 2f, DIM, 15f, Paint.Align.CENTER); return }
-        l = 50 * dp; t = 40 * dp; w = width - l - 14 * dp; h = height - t - 20 * dp
+        l = 50 * dp; t = (38 * rows() + 2) * dp; w = width - l - 14 * dp; h = height - t - 20 * dp
         if (kind == Kind.SIGNAL) signal(c, cap) else lines(c, cap)
     }
+    /** every number has a place of its own, as wide as the longest one: nothing moves when a value changes. Two rows if eight do not fit side by side */
+    private fun columns(): Int { p.textSize = 15 * dp; p.isFakeBoldText = true; return (width / (p.measureText("-88,8 мкВ") + 8 * dp)).toInt().coerceIn(1, 8).let { if (it in 4..7) 4 else it } }
+    private fun rows() = if (columns() < 8) 2 else 1
     private fun numbers(c: Canvas, items: List<Pair<String, String>>) {
-        var x = 8 * dp
-        for ((n, v) in items) { text(c, n, x, 14 * dp, DIM, 10f); p.textSize = 10 * dp; val a = p.measureText(n); val b = text(c, v, x, 32 * dp, INK, 15f, bold = true); x += max(a, b) + 14 * dp; if (x > width - 40 * dp) break }
+        val n = columns(); val r = rows()
+        for ((k, q) in items.take(n * r).withIndex()) { val x = 8 * dp + k % n * (width - 8 * dp) / n; val y = k / n * 38 * dp; text(c, q.first, x, y + 14 * dp, DIM, 10f); text(c, q.second, x, y + 32 * dp, INK, 15f, bold = true) }
     }
     private fun finger(c: Canvas, s: (Float, Float) -> String) {
         if (fx < l || fx > l + w || fy < t || fy > t + h) return
@@ -91,20 +94,19 @@ class PlotView(c: Context) : View(c) {
     }
 
     private fun signal(c: Canvas, cap: Capture) {
-        val i = cap.info; val v = cap.volts; val sx = w / 10; val sy = h / 8; val mid = i.pos * i.scale; val cy = t + h / 2; val tdiv = i.tbUs * 1e-6
+        val i = cap.info; val a0 = cap.at; val v = cap.volts; val sx = w / 10; val sy = h / 8; val mid = i.pos * a0.scale; val cy = t + h / 2; val tdiv = i.tbUs * 1e-6
         fun y(u: Double) = (cy - (u - mid) / i.voltDiv * sy).toFloat().coerceIn(t, t + h)
         for (k in 0..10) line(c, l + k * sx, t, l + k * sx, t + h, if (k == 5) AXIS else GRID)
         for (k in 0..8) { val q = t + k * sy; line(c, l, q, l + w, q, if (k == 4) AXIS else GRID); val u = mid + (4 - k) * i.voltDiv; if (k % 2 == 0) text(c, if (abs(u) < i.voltDiv / 99) "0" else unit(u, "В"), l - 4 * dp, q + 4 * dp, DIM, 10f, Paint.Align.RIGHT) }
-        val num = arrayListOf("Частота" to if (i.freq > 0) unit(i.freq.toDouble(), "Гц") else "---")
-        num.add("Размах" to unit((i.hi - i.lo) * i.scale, "В"))
+        fun volt(x: Double, on: Boolean) = if (on) unit(x, "В") else "---"
+        val any = v.isNotEmpty() || a0.roll
+        val num = listOf("Частота" to if (a0.freq > 0) unit(a0.freq.toDouble(), "Гц") else "---", "Период" to if (a0.freq > 0) unit(1.0 / a0.freq, "с") else "---", "Размах" to volt((a0.hi - a0.lo) * a0.scale, any), "Среднее" to volt(a0.mean / 16.0 * a0.scale, any),
+            "Действ." to volt(a0.rms / 16.0 * a0.scale, v.isNotEmpty()), "Мин" to volt(v.minOrNull() ?: 0.0, v.isNotEmpty()), "Макс" to volt(v.maxOrNull() ?: 0.0, v.isNotEmpty()), "Заполн." to if (a0.freq > 0) "${a0.duty} %" else "---")
         p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
         if (i.roll) {
-            num.add("Среднее" to unit(i.mean / 16.0 * i.scale, "В")); num.add("1 деление" to unit(tdiv, "с"))
             for (k in 0 until i.n) { val s = (k + i.head) % i.n; val a = cap.raw[s].toInt() and 255; val b = cap.raw[i.n + s].toInt() and 255; if (a <= b) { val x = l + w - (i.n - k) * sx / 32; line(c, x, (cy + (a - i.mid) / 32f * sy).coerceIn(t, t + h), x, (cy + (b + 1 - i.mid) / 32f * sy).coerceIn(t, t + h), TRACE, sx / 32 + 1) } }
-        } else if (v.size > 1 && i.rate > 0) {
-            if (i.freq > 0) num.add("Период" to unit(1.0 / i.freq, "с"))
-            num.add("Среднее" to unit(i.mean / 16.0 * i.scale, "В")); num.add("Действ." to unit(i.rms / 16.0 * i.scale, "В")); if (i.freq > 0) num.add("Заполн." to "${i.duty} %")
-            val from = (if (i.trig >= 0) i.trig else v.size / 2).toDouble(); val s = i.rate * tdiv / sx          // samples per dot
+        } else if (v.size > 1 && a0.rate > 0) {
+            val from = (if (a0.trig >= 0) a0.trig else v.size / 2).toDouble(); val s = a0.rate * tdiv / sx          // samples per dot
             path.rewind()
             if (s > 2) {
                 var open = false
@@ -118,8 +120,8 @@ class PlotView(c: Context) : View(c) {
                 for (k in a..b) { val x = (l + w / 2 + (k - from) / s).toFloat().coerceIn(l, l + w); if (k == a) path.moveTo(x, y(v[k])) else path.lineTo(x, y(v[k])) }
             }
             p.color = TRACE; p.strokeWidth = 1.6f * dp; c.drawPath(path, p)
-            val q = y(i.level * i.scale); p.style = Paint.Style.FILL; p.color = TRIG; path.rewind(); path.moveTo(l + w, q); path.lineTo(l + w + 9 * dp, q - 6 * dp); path.lineTo(l + w + 9 * dp, q + 6 * dp); path.close()
-            if (i.trig >= 0) { val x = l + w / 2; path.moveTo(x - 6 * dp, t); path.lineTo(x + 6 * dp, t); path.lineTo(x, t + 8 * dp); path.close() }
+            val q = y(i.level * a0.scale); p.style = Paint.Style.FILL; p.color = TRIG; path.rewind(); path.moveTo(l + w, q); path.lineTo(l + w + 9 * dp, q - 6 * dp); path.lineTo(l + w + 9 * dp, q + 6 * dp); path.close()
+            if (a0.trig >= 0) { val x = l + w / 2; path.moveTo(x - 6 * dp, t); path.lineTo(x + 6 * dp, t); path.lineTo(x, t + 8 * dp); path.close() }
             c.drawPath(path, p)
         }
         if (!i.roll) for (k in 0..10 step 2) text(c, if (k == 5) "0" else unit((k - 5) * tdiv, "с"), (l + k * sx).coerceAtMost(width - 26 * dp), t + h + 14 * dp, DIM, 10f, Paint.Align.CENTER)
@@ -127,7 +129,7 @@ class PlotView(c: Context) : View(c) {
         finger(c) { x, q -> unit((x - l - w / 2) / sx * tdiv, "с") + "  " + unit(mid + (cy - q) / sy * i.voltDiv, "В") }
     }
     private fun lines(c: Canvas, cap: Capture) {
-        val i = cap.info; val s = if (i.roll) null else spectrum(cap.volts, i.rate.toDouble())
+        val i = cap.at; val s = if (i.roll) null else spectrum(cap.volts, i.rate.toDouble())
         if (s == null) { text(c, "Для спектра нужна развёртка", width / 2f, height / 2f - 10 * dp, DIM, 15f, Paint.Align.CENTER); text(c, "20 мс/дел или быстрее", width / 2f, height / 2f + 12 * dp, DIM, 15f, Paint.Align.CENTER); return }
         val far = if (i.freq > 0) min(s.step * (s.rms.size - 1), max(20.0 * i.freq, 60 * s.step)) else s.step * (s.rms.size - 1)
         fun db(a: Double) = 20 * log10(a + 1e-9)

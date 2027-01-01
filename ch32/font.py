@@ -10,4 +10,4 @@ print("static const unsigned char font[%d][16] = {" % (len(codes) + 1)); print("
 for code in codes:
     im = Image.new("1", (8, 16)); ImageDraw.Draw(im).text((0, 12), bytes([code]).decode("cp1251"), font=f, fill=1, anchor="ls")
     print("{" + ",".join(map(str, im.tobytes())) + "},")
-print("};\nstatic const unsigned char fontmap[224] = {" + ",".join(str(codes.index(c) + 1 if c in codes else 0) for c in range(32, 256)) + "};")
+print("};\nstatic const unsigned char fontcode[%d] = {" % len(codes) + ",".join(map(str, codes)) + "};")

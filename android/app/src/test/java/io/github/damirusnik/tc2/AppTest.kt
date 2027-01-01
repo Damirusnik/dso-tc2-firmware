@@ -56,6 +56,12 @@ class AppTest {
         val q = Page(); assertFalse(q.draw(ByteArray(0))); assertFalse(q.draw(byteArrayOf(4, 0, 5) + "abc".toByteArray() + ByteArray(30)))
         val rnd = java.util.Random(1); for (f in pages.listFiles()?.flatMap { it.listFiles()?.toList() ?: listOf() }?.filter { it.extension == "bin" && it.length() in 100..5000 } ?: listOf()) repeat(30) { val d = f.readBytes(); repeat(5) { d[3 + rnd.nextInt(d.size - 3)] = rnd.nextInt().toByte() }; q.draw(d.copyOf(1 + rnd.nextInt(d.size))) }      // must not crash
     }
+    private fun info(n: Int, held: Int, waiting: Int, roll: Int = 0): Info { val b = ByteBuffer.allocate(Info.SIZE).order(ByteOrder.LITTLE_ENDIAN); for (v in listOf(1, 200, 500, 500000, 1000, 50, n, 1795, 100, 0, 0, -50, 50, 0, 800, n / 2)) b.putInt(v); for (k in 0..11) b.put((if (k == 8) waiting else if (k == 10) roll else if (k == 0) 1 else 0).toByte()); b.putShort(3900).putShort(0).put(1).put(50).put(held.toByte()).put(0).putInt(7).putInt(0); b.flip(); val i = Info(b); assertEquals(0, b.remaining()); return i }
+    @Test fun aHeldEventStaysOnTheScreen() {
+        val a = Capture(info(4, 0, 0), ByteArray(8) { 7 }); val none = Capture(info(0, 1, 1), ByteArray(0)); val c = none.after(a)
+        assertTrue(none.info.held); assertSame(a.raw, c.raw); assertEquals(4, c.at.n); assertTrue(c.info.waiting); assertEquals(4, c.volts.size); assertSame(a.raw, none.after(c).raw)
+        assertEquals(0, Capture(info(0, 0, 0), ByteArray(0)).after(a).volts.size); assertSame(none, none.after(null)); assertEquals(0, none.after(Capture(info(4, 0, 0, 1), ByteArray(8))).raw.size)
+    }
     /** dot by dot the same picture as tester.c makes */
     @Test fun testerPagesAreTheSameAsOnTheDevice() {
         val tool = File("../../ch32/build/page"); assumeTrue(tool.exists() && pages.exists()); var n = 0

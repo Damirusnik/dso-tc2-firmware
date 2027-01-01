@@ -24,14 +24,22 @@ pages of the component tester, start from flash.
 copy. The flash build is meant for a separate CH32F103C8T6.
 
     make -C ch32                        # builds, and runs the tests and the simulator of the device
-    python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep, 8 recording
+    python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep, 8 recording, 16 PulseView
     python ch32/ch32.py run 1
     python ch32/app.py                  # window on the computer: signal, spectrum, tester, recording
     python ch32/pc.py --help            # the same from the command line
     ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
+    python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars, redrawn when ui.c is saved
 
 Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
 with our unit, USB-A to C does. The texts on the screen are in Russian.
+
+**PulseView, sigrok-cli.** The firmware also answers SCPI the way a Hameg HMO1002 does (`ch32/scpi.h`), so sigrok reads it without any program
+of ours. In RAM this needs trial 16; the flash build has it beside everything else. In PulseView: Connect to Device, driver "Hameg HMO",
+serial port. Time/div, volts/div, coupling and trigger edge can be set there. One click on Run is one picture (1200 points): the driver of sigrok
+stops after each one. From the command line, ten pictures:
+
+    sigrok-cli -d hameg-hmo:conn=/dev/ttyACM0 --config limit_samples=1000000 --frames 10 -C CH1 -O csv
 
 ## android/
 

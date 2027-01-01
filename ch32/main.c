@@ -3,7 +3,7 @@
  *   flash.ld  for a separate CH32F103C8T6 that takes the place of the original one; starts by itself, sets up clock, pins and display.
  *   ram.ld    trial on the original chip over the frozen vendor firmware, see ch32.py; the flash is not used, power off ends it.
  *             Too small for everything at once: PART=1 scope with ranges, autoset, zero calibration; PART=2 menu and tester;
- *             PART=4 scope with trigger modes and roll. The stream is only in the flash build.
+ *             PART=4 scope with trigger modes and roll; PART=8 scope and recording; PART=16 scope and SCPI (PulseView).
  * Pins: PA1 input; PB0-15 display data, PC13/14/15 DCX/WRX/RDX, PA15 CSX, PA8 display reset; PA9 commands to the MM32 (9600 baud);
  * PA6 is never driven: the MM32 holds the line low in the scope and lets it go in the tester. PA4, PA5, PA7 come from the MM32: a key code in the scope, SPI with the pages in the tester.
  * Commands over USB, one per line; most answers start with struct hdr. See pc.py.
@@ -11,21 +11,24 @@
  *   d [keys]     struct info, then the samples (roll: two rows per column instead)     c   samples of the last capture
  *   t <seq>      last tester page if it is newer than <seq>      k <n>      press a key: 1 UP, 2 DOWN, 3 OK, 4 MENU, 5 TEST, +8 = long
  *   g <khz> <duty>   generator        o <0|1|2>  menu, scope, tester        z   zero calibration (input open)
+ *   :... *...    SCPI, answers like a Hameg HMO1002: see scpi.h
  *   w <samp> <div> <bits> <blocks>   samples without a gap, TEST or any byte ends it       p <bytes>   test pattern */
 #include "ui.h"
 #include "tester.h"
 #ifndef PART
 #define PART 7
 #endif
-#define HAS_SCOPE  ((PART & 13) != 0)
+#define HAS_SCOPE  ((PART & 29) != 0)
 #define HAS_AUTO   (PART & 1)
 #define HAS_TESTER (PART >> 1 & 1)
 #define HAS_SLOW   (PART >> 2 & 1)
-#define HAS_STREAM (PART >= 7)                 /* 7 = everything, 8 = trial in RAM: scope and recording */
+#define HAS_STREAM (PART == 7 || PART == 8)     /* 7 = everything, 8 = trial in RAM: scope and recording */
+#define HAS_SCPI   (PART == 7 || PART == 16)
+#define HAS_OWN    (PART != 16)                /* keys of the device and the commands of pc.py: no room for them beside SCPI in RAM */
 #if defined FLASH || PART == 2                 /* sets up clock, pins and display by itself and greets the MM32: works after a reset too */
 #define COLD
 #endif
-typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32;
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef int64_t s64;
 #ifndef SIM
 #define R(a) (*(volatile u32 *)(a))
 #define HW(p) ((u32)(p))                  /* address for a DMA register */
@@ -210,15 +213,15 @@ static u32 pick(u32 *ticks)
     if (code < 8) return code;
     *ticks = (u32)((uint64_t)us * MHZ / NCAP); return 6;
 }
-static void ready(void) { g.s = _cap; g.n = NCAP; g.rate = adc_rate; g.zero = zero[u.vd]; g.gain = GAIN; }
+static void ready(void) { u.held = 0; g.s = _cap; g.n = NCAP; g.rate = adc_rate; g.zero = zero[u.vd]; g.gain = GAIN; }
 static int keys_poll(void);
-static void capture(void)                 /* as it comes; 0 samples if a key or a command broke a long one off */
+static __attribute__((unused)) void capture(void)                 /* as it comes; 0 samples if a key or a command broke a long one off */
 {
     u32 ticks, code = pick(&ticks), t0 = CYC, limit; adc_start(NCAP, code, ticks, 0, 0);
     limit = NCAP * (MHZ * 1000000 / adc_rate) + 10000 * MHZ; g.n = 0;       /* not from the time/div: the buffer is often longer than the screen */
     while (R(DMA + 0x0C)) {
         if (CYC - t0 > limit) { S.err |= 1; break; }
-        usb_poll(); if (CYC - t0 > 30000 * MHZ && (keys_poll() || line_ready)) { adc_stop(); return; }
+        usb_poll(); if (CYC - t0 > 30000 * MHZ && (keys_poll() || (line_ready && (line[0] != 'd' || line[1])))) {     /* a plain question for data waits */ adc_stop(); return; }
     }
     if (R(DMA) & 8) S.err |= 2;
     adc_stop(); if (!(S.err & 1)) ready();
@@ -231,7 +234,7 @@ static void rotate(u16 *b, u32 n, u32 k)  /* element k becomes the first */
 }
 /* NORMAL and SINGLE: the converter runs in a circle and its watchdog looks for the level, so nothing is missed between two looks.
    1 = an event is in the middle of the buffer, 0 = none within about 50 ms, a key or a command: ask again */
-static u32 event_t;                       /* of the last picture of a signal */
+static u32 event_t, cap_t;                /* when the signal was last there; the last event */
 static u32 armed;                         /* 0 stopped, 1 filling, 2 waiting for the far side of the level, 3 for the level */
 static u32 arm_t;
 static void disarm(void) { if (armed) { adc_stop(); armed = 0; } }
@@ -239,7 +242,7 @@ static void watch(int below, int level) { level = level < 0 ? 0 : level > 4095 ?
 static int capture_event(void)
 {
     u32 t0 = CYC, ticks, code = pick(&ticks), half, per; int level = (u.level_auto ? m.level : u.level) + zero[u.vd], gap = (m.hi - m.lo) / 8; if (gap < 12) gap = 12;
-    if (!armed) { adc_start(NCAP, code, ticks, 1, 0); arm_t = CYC; armed = 1; }
+    if (!armed) { u.held = g.n != 0; adc_start(NCAP, code, ticks, 1, 0); arm_t = CYC; armed = 1; }
     per = MHZ * 1000000 / adc_rate; half = NCAP / 2 * per;
     while (CYC - t0 < 50000 * MHZ) {
         usb_poll(); if (line_ready || keys_poll()) return 0;
@@ -303,9 +306,13 @@ enum { armed = 0 };
 
 /* ---------- keys: a code on three lines while a key is down ---------- */
 enum { K_NONE, K_UP, K_DOWN, K_OK, K_MENU, K_TEST, K_LONG = 8 };
+#if HAS_OWN || HAS_STREAM
 static u32 key_code(void) { u32 v = R(GPIOA + 8); return (v >> 5 & 1) << 2 | (v >> 7 & 1) << 1 | (v >> 4 & 1); }
-static u32 key_held, key_at, key_rep, key_new, key_waits; static int key_ready;
+#endif
+static u32 key_held, key_new; static int key_ready;
 /* a short press counts on release, a long one after 0.7 s; UP and DOWN count at once and repeat. The result waits in key_ready. */
+#if HAS_OWN
+static u32 key_at, key_rep, key_waits;
 static int keys_poll(void)
 {
     static const u8 name[8] = { 0, K_UP, K_MENU, K_DOWN, K_TEST, 0, K_OK, 0 };
@@ -325,6 +332,9 @@ static int keys_poll(void)
     }
     return key_ready;
 }
+#else
+static int keys_poll(void) { return 0; }
+#endif
 
 /* ---------- modes ---------- */
 #if HAS_TESTER
@@ -391,7 +401,10 @@ static int zero_run(void)
 }
 #endif
 #endif
-static int scale(void) { return u.tb << 20 | u.vd << 16 | u.ac << 12 | (u.pos + 1024); }          /* what makes the old trace wrong */
+#if HAS_SCOPE
+static int scale(void) { return u.tb << 20 | u.vd << 16 | u.ac << 12; }          /* what makes the old trace wrong */
+#endif
+#if HAS_OWN
 static void press(int k)
 {
     if (!HAS_TESTER && k == (K_MENU | K_LONG)) return;                /* no menu in the scope trial */
@@ -409,10 +422,9 @@ static void press(int k)
     else if (mode == M_SCOPE) {
         auto_step = -1;
         if (k == K_UP || k == K_DOWN) { int old = scale(); ui_adjust(&u, k == K_UP ? 1 : -1); if (u.run && old != scale()) g.n = 0; }
-        else if (k == K_OK) u.sel = (u.sel + 1) % ITEMS;
-        else if (k == (K_OK | K_LONG)) { u.level_auto = 1; u.level = 0; u.pos = 0; }
+        else if (k == K_OK || k == (K_OK | K_LONG)) ui_ok(&u, k != K_OK);
         else if (k == K_TEST) { u.run = !u.run; u.waiting = 0; }
-        else if (k == (K_TEST | K_LONG)) u.layout = (u.layout + 1) % LAYOUTS;
+        else if (k == (K_TEST | K_LONG)) { if (!ui_back(&u)) u.layout = (u.layout + 1) % LAYOUTS; }
         else if (k == K_MENU) { auto_step = 0; m = (struct meas){ 0 }; }
         else if (k == (K_MENU | K_LONG)) enter(M_MENU);
         disarm();
@@ -420,14 +432,17 @@ static void press(int k)
 #endif
     redraw = 1;
 }
+#else
+static void press(int k) { (void)k; }
+#endif
 
 /* ---------- commands from the computer ---------- */
 struct hdr { char magic[4]; u32 n, cycles, err, samp, ch, core_khz; s32 ppm; };        /* "N32" is the name of the protocol, not of the chip */
 struct info {                             /* answer to d, little endian */
     u32 mode, tb_us, mv_div, rate, freq_hz, duty, n; s32 zero, gain, level, pos, lo, hi, mean, rms, trig;
-    u8 run, tb, vd, sel, ac, x10, fall, tmode, waiting, level_auto, roll, mid; u16 bat_mv, head; u8 khz, duty_out, spare[2]; u32 seq, page;      /* mid: row of the middle line; head: column that comes next */
+    u8 run, tb, vd, sel, ac, x10, fall, tmode, waiting, level_auto, roll, mid; u16 bat_mv, head; u8 khz, duty_out, held, spare; u32 seq, page;      /* mid: row of the middle line; head: column that comes next; held: the numbers belong to the last event, its samples are gone (n = 0) */
 };
-static char out[PART == 7 ? 240 : 56]; static u32 outn, cap_seq;
+static char out[PART == 7 ? 240 : PART == 16 ? 80 : 56]; static u32 outn, cap_seq;
 static void putn(const char *name, u32 v)
 {
     char t[12]; u32 k = 0;
@@ -435,7 +450,9 @@ static void putn(const char *name, u32 v)
     do t[k++] = '0' + v % 10; while (v /= 10);
     while (k && outn < sizeof out - 2) out[outn++] = t[--k];
 }
+#if HAS_OWN
 static u32 numarg(const char **p) { u32 v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
+#endif
 static void header(char kind, u32 n, u32 cyc, u32 err, u32 samp, u32 ch)
 {
     struct hdr h = { { 'N', '3', '2', kind }, n, cyc, err, samp, ch, MHZ * 1000, 0 }; send_part(&h, sizeof h, 0);
@@ -468,17 +485,30 @@ static void stream(const char *p)
     adc_stop(); h.magic[3] = 'e'; h.n = sent; h.err = err; if (err != 4) send(&h, sizeof h);
 }
 #endif
+#if HAS_SCPI
+static void scope_loop(void);
+#include "scpi.h"
+#else
+static u32 asked_t, sent_seq;             /* last answer with samples: time, number of the capture */
+#endif
+#if HAS_OWN
 static void data(void)
 {
     const u8 *lo = 0, *hi = 0; int w = 0, mid = 0, head = HAS_SCOPE ? ui_roll_rows(&lo, &hi, &w, &mid) : 0, rolls = HAS_SCOPE && ui_rolls(&u);
-    struct info f = { mode, ui_tb_us(&u), ui_mv_div(&u), g.rate, m.freq_hz, m.duty, rolls ? (u32)w : g.n, zero[u.vd], GAIN, m.level, u.pos, m.lo, m.hi, m.mean, m.rms, m.trig,
-        u.run, u.tb, u.vd, u.sel, u.ac, u.x10, u.fall, u.mode, u.waiting, u.level_auto, rolls, mid, bat_mv, head, gen.khz, gen.duty, { 0, 0 }, cap_seq, 0 };
+    struct info f = { mode, ui_tb_us(&u), ui_mv_div(&u), g.rate, m.freq_hz, m.duty, rolls ? (u32)w : u.held ? 0 : g.n, zero[u.vd], GAIN, m.level, u.pos, m.lo, m.hi, m.mean, m.rms, m.trig,
+        u.run, u.tb, u.vd, u.sel, u.ac, u.x10, u.fall, u.mode, u.waiting, u.level_auto, rolls, mid, bat_mv, head, gen.khz, gen.duty, u.held && g.n && !rolls, 0, cap_seq, 0 };
+    asked_t = CYC; sent_seq = cap_seq;
     header('d', sizeof f / 2 + f.n, S.frame_us, S.err, S.code, 2); send_part(&f, sizeof f, 0);
     if (rolls) { send_part(lo, w, 0); send(hi, w); } else send(_cap, f.n * 2);
 }
-static u32 command(const char *p)         /* 1 = the next picture goes to the computer too */
+#endif
+static u32 command(const char *p)         /* 1 = the next picture goes to the computer too, 2 = look for the next command at once */
 {
     char c = *p++;
+#if HAS_SCPI
+    if (c == ':' || c == '*') return scpi(p - 1);
+#endif
+#if HAS_OWN
     if (c == 's' || c == 'd') {
 #if HAS_SCOPE
         int old = scale(), any = 0;
@@ -492,6 +522,7 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
         if (mode == M_TESTER) { header('s', 0, 0, 0, mode, 0); send(0, 0); return 0; }              /* the tester has no picture in memory: t sends the page */
         return 1;
     }
+#endif
     if (c == 'i') {
         outn = 0;
 #if PART == 7
@@ -501,7 +532,9 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
         putn("DSO-TC2 " NAME " nmax=", NCAP);
 #endif
         out[outn++] = '\r'; out[outn++] = '\n'; send(out, outn);
-    } else if (c == 'k') { u32 k = numarg(&p); if (mode != M_TESTER && (k & 7) && (k & 7) <= K_TEST && k < 16) press(k); header('k', 0, 0, 0, mode, 0); send(0, 0); }
+    }
+#if HAS_OWN
+    else if (c == 'k') { u32 k = numarg(&p); if (mode != M_TESTER && (k & 7) && (k & 7) <= K_TEST && k < 16) press(k); header('k', 0, 0, 0, mode, 0); send(0, 0); }
     else if (c == 'o') { u32 k = numarg(&p); enter(k); header('o', 0, 0, 0, mode, 0); send(0, 0); }
     else if (c == 'g') { u32 k = numarg(&p), d = numarg(&p); if (k >= 1 && k <= 80 && d <= 100) { gen.khz = k; gen.duty = d; mm32_update(); redraw = 1; } header('g', 0, 0, 0, gen.khz, gen.duty); send(0, 0); }
 #if HAS_AUTO
@@ -511,7 +544,7 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
     else if (c == 'w') { if (mode == M_SCOPE) stream(p); else { header('w', 0, 1, 4, 0, 0); send(0, 0); } }
 #endif
 #if HAS_SCOPE
-    else if (c == 'c') { header('c', g.n, g.rate, S.err, S.code, 2); send(_cap, g.n * 2); }
+    else if (c == 'c') { u32 n = u.held ? 0 : g.n; header('c', n, g.rate, S.err, S.code, 2); send(_cap, n * 2); }
 #endif
 #if HAS_TESTER
     else if (c == 't') {                                              /* cycles = number of the page, ch = its length in bytes */
@@ -529,6 +562,7 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
             n -= k; if (!(n ? send_part(b, k * 2, 0) : send(b, k * 2))) return 0;
         }
     }
+#endif
 #endif
     return 0;
 }
@@ -585,9 +619,10 @@ static void scope_loop(void)
         if (HAS_AUTO && auto_step >= 0) { if (ui_autoset(&u, &m, auto_step)) auto_step++; else auto_step = -1; }
     }
 #if HAS_SLOW
+    else if (!armed && !u.held && g.n && sent_seq != cap_seq && CYC - asked_t < 300000 * MHZ && CYC - cap_t < 300000 * MHZ) event_t = CYC;      /* a window on the computer is open: it gets this event before the next one is looked for */
     else if (capture_event()) {
-        measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0; event_t = CYC; if (u.mode == SINGLE) u.run = 0;
-    } else if (!u.waiting && !key_ready && CYC - event_t > 50000 * MHZ) {      /* by the clock: a window on the computer asks more often than every 50 ms */
+        measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0; event_t = cap_t = CYC; if (u.mode == SINGLE) u.run = 0;
+    } else if (!u.waiting && !key_ready && CYC - event_t > 50000 * MHZ && (CYC - arm_t > 50000 * MHZ || CYC - event_t > 500000 * MHZ)) {      /* by the clock, a window on the computer asks more often than every 50 ms; the picture alone takes longer than that */
         u.waiting = 1; redraw = 1; disarm(); }       /* shown once, then only the signal counts */
 #endif
     S.n = g.n; S.rate = g.rate; S.freq = m.freq_hz; S.vpp = m.hi - m.lo;
@@ -633,7 +668,9 @@ static void run(void)
     while (sim_running()) {
         u32 remote = 0;
         usb_poll();
-        if (line_ready) { char a[sizeof line]; for (u32 i = 0; i < sizeof line; i++) a[i] = line[i]; linen = 0; line_ready = 0; remote = command(a); }
+        if (line_ready) { char a[sizeof line]; for (u32 i = 0; i < sizeof line; i++) a[i] = line[i]; line_done(); remote = command(a);
+            if (HAS_SCPI && remote == 2) { remote = 0; u32 t = CYC; while (!line_ready && CYC - t < 5000 * MHZ && !keys_poll()) usb_poll(); if (line_ready && !key_ready) continue; }       /* SCPI programs ask one little thing after another */
+        }
         if (keys_poll()) { int k = key_ready; key_ready = 0; press(k); idle = CYC; dirty = 1; }
         if (dirty && CYC - idle > 2000000 * MHZ && mode != M_TESTER && !armed) { dirty = 0; save(); }              /* two seconds after the last key */
 #if HAS_TESTER
@@ -653,6 +690,16 @@ static void run(void)
 /* the compiler calls these for structures */
 __attribute__((used, optimize("no-tree-loop-distribute-patterns"))) void *memset(void *d, int c, unsigned n) { u8 *p = d; while (n--) *p++ = c; return d; }
 __attribute__((used, optimize("no-tree-loop-distribute-patterns"))) void *memcpy(void *d, const void *s, unsigned n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+#ifndef FLASH                            /* the 64-bit division of libgcc is quick and takes 750 bytes; RAM is short */
+__attribute__((used, externally_visible)) unsigned long long __udivmoddi4(unsigned long long n, unsigned long long d, unsigned long long *rest)
+{
+    unsigned long long q = 0; int k = 0;
+    while (d < n && !(d >> 63) && k < 63) { d <<= 1; k++; }
+    for (; k >= 0; k--, d >>= 1) { q <<= 1; if (n >= d) { n -= d; q |= 1; } }
+    if (rest) *rest = n;
+    return q;
+}
+#endif
 #ifdef FLASH
 extern u32 _data[], _data_end[], _data_load[], _stack[];
 static void start(void) { u32 *s = _data_load; for (u32 *d = _data; d < _data_end;) *d++ = *s++; for (u32 *d = _bss; d < _bss_end;) *d++ = 0; run(); }

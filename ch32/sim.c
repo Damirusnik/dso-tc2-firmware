@@ -19,6 +19,30 @@ static const struct hdr *answer(char kind) { const struct hdr *h = (void *)got; 
 static int logged(const char *hex) { int n = 0; u8 w[32]; for (const char *p = hex; *p; p += p[2] ? 3 : 2) w[n++] = strtol(p, 0, 16); for (u32 i = 0; i + n <= ulogn; i++) if (!memcmp(ulog + i, w, n)) return 1; return 0; }
 static int mv(int v16) { return (int)(ui_uv(&u, &g, v16) / 1000); }
 static int near2(double a, double b, double rel) { return fabs(a - b) <= fabs(b) * rel; }
+#if HAS_SCPI
+static const char *reply(const char *s) { ask(s); WAIT(30); static char t[80]; u32 n = gotn < 79 ? gotn : 79; memcpy(t, got, n); t[n] = 0; SIM_CHECK(n && t[n - 1] == '\n', "%s: no answer", s); if (n) t[n - 1] = 0; return t; }
+/* PulseView and sigrok-cli: the questions of their driver for the Hameg HMO1002, then pictures in volts */
+static void scpi_test(void)
+{
+    static const char *const say[][2] = { { ":CHAN1:STAT?", "1" }, { ":CHAN2:STAT?", "0" }, { ":PROB1:SET:ATT:UNIT?", "V" }, { ":LOG5:STAT?", "0" }, { ":POD1:THR?", "TTL" }, { ":TIM:DIV?", "12" }, { ":TRIG:A:SOUR?", "CH1" }, { ":TRIG:A:PATT:SOUR?", "\"\"" }, { ":ACQ:HRES?", "OFF" }, { "*OPC?", "1" }, { ":WHAT:IS:THIS?", "0" } };
+    static float v[1200]; static u32 i, k, up; static double first, last; sg.kind = 1; sg.hz = 1000; sg.pp = 3000; sg.off = 0; u.run = 1; u.tb = 5; u.vd = 6; u.ac = 1; u.x10 = 0; u.mode = AUTO; u.level_auto = 1; u.fall = 0; WAIT(200);
+    SIM_CHECK(!strncmp(reply("*IDN?"), "HAMEG,HMO1002,DSO-TC2,0.2 ch32", 30), "IDN"); for (i = 0; i < sizeof say / sizeof *say; i++) SIM_CHECK(!strcmp(reply(say[i][0]), say[i][1]), "%s not %s", say[i][0], say[i][1]);
+    SIM_CHECK(!strcmp(reply(":TIM:SCAL?"), "200000e-9") && !strcmp(reply(":ACQ:SRAT?"), "500000") && !strcmp(reply(":CHAN1:SCAL?"), "1000e-3") && !strcmp(reply(":CHAN1:COUP?"), "ACL"), "settings");
+    for (i = 0; i < 12; i++) {
+        static const char *const set[12] = { "*OPC?", ":TIM:SCAL 1.000000E-03", ":CHAN1:SCAL 2.000000E+00", ":timebase:scale 0.0005", ":TIM:SCAL 2.000000E-06", ":TIM:SCAL 5.0E-5", ":TRIG:A:TYPE EDGE;:TRIG:A:EDGE:SLOP NEG", ":TRIG:A:EDGE:SLOP POS", ":TIM:SCAL 2.000000E-04", ":CHAN1:COUP DCL", ":CHAN1:COUP ACL", ":CHAN1:SCAL 1.000000E+00" };
+        static const double div[12] = { 200, 1000, 1000, 500, 2, 50, 50, 50, 200, 200, 200, 200 };
+        ask(set[i]); WAIT(30); sg.hz = 3e5 / (div[i] < 5 ? 5 : div[i]); WAIT(200); ask(":FORM:BORD LSBF;:FORM REAL,32;:CHAN1:DATA?"); WAIT(300); SIM_CHECK(gotn == 4811 && !memcmp(got, "#800004800", 10) && got[4810] == '\n', "%s: %u bytes", set[i], gotn); if (gotn != 4811) continue;
+        memcpy(v, got + 10, 4800); double lo = 9, hi = -9; up = 0; int sign = i == 6 ? -1 : 1; for (k = 0; k < 1200; k++) { if (v[k] < lo) lo = v[k]; if (v[k] > hi) hi = v[k]; if (k && v[k - 1] * sign < 0 && v[k] * sign >= 0) { if (!up++) first = k; last = k; } }
+        double per = 1e6 / sg.hz / div[i] * 100; for (k = 10; k < 4810; k++) if (got[k] == 0x11 || got[k] == 0x13) break; SIM_CHECK(k == 4810, "a byte that the flow control would swallow");
+        SIM_CHECK(fabs(lo + 1.5) < .15 && fabs(hi - 1.5) < .15 && (up > 1 ? fabs((last - first) / (up - 1) - per) < per * .03 : per > 600) && (i == 4 || fabs(v[600] * 2 + v[597] + v[603]) < 7) , "%s: %.2f to %.2f V, %u edges, period %.1f points, not %.1f", set[i], lo, hi, up, up > 1 ? (last - first) / (up - 1) : 0, per);
+        int at = 0; for (k = i == 4 ? 570 : 595; k < (i == 4 ? 631u : 606u); k++) at |= v[k - 1] * sign < 0 && v[k] * sign >= 0; SIM_CHECK(at, "%s: no edge in the middle", set[i]);
+    }
+    SIM_CHECK(u.ac == 1 && u.vd == 6 && u.tb == 5 && !u.fall, "settings at the end %d %d %d", u.ac, u.vd, u.tb); u.x10 = 1; WAIT(50); SIM_CHECK(!strcmp(reply(":CHAN1:SCAL?"), "10000e-3"), "probe"); ask(":CHAN1:DATA?"); WAIT(300); memcpy(v, got + 10, 4800); double hi = 0; for (k = 0; k < 1200; k++) if (v[k] > hi) hi = v[k]; SIM_CHECK(fabs(hi - 15) < 1, "probe X10: %.1f V", hi); u.x10 = 0;
+    ask(":CHAN2:DATA?"); WAIT(300); for (k = 10; k < 4810 && !got[k]; k++); SIM_CHECK(gotn == 4811 && k == 4810, "channel 2"); ask(":RUN"); WAIT(50);
+}
+#endif
+/* OK until this item is chosen */
+static void choose(int item) { for (int k = 0; k < ITEMS && u.sel != item; k++) { KEY(OK_, 150); WAIT(50); } }
 static void script(void)
 {
     static int i; static u32 n, f; static const struct hdr *h; static const struct info *q;
@@ -51,11 +75,15 @@ static void script(void)
         SIM_CHECK(cap_seq > f && !S.err && g.n * 1e6 / g.rate > ui_tb_us(&u) * 11. && near2(m.freq_hz, sg.hz, .02) && near2(mv((m.hi - m.lo) * 16), 3300, .04) && abs(mv(m.mean)) < 100, "%u us/div: %u pictures, %u samples at %u/s, %u Hz, mean %d", ui_tb_us(&u), cap_seq - f, g.n, g.rate, m.freq_hz, mv(m.mean));
     }
     sg.hz = 1000;
+#if !HAS_OWN
+    scpi_test(); ask("i"); WAIT(100); SIM_CHECK(!memcmp(got, "DSO-TC2 0.2", 11) && got[gotn - 1] == '\n', "text");
+#else
     /* keys: UP on time, OK to volts, DOWN, hold */
     sg.pp = 3300; u.vd = 6; u.tb = 5; u.sel = 0; g.n = 0; WAIT(100);
     KEY(UP, 150); WAIT(100); SIM_CHECK(u.tb == 6, "UP: %d", u.tb);
     KEY(DOWN, 1200); WAIT(100); SIM_CHECK(u.tb == 0, "DOWN held: %d", u.tb);
-    KEY(OK_, 150); WAIT(50); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_POS && u.pos == 25, "OK, DOWN: %d %d", u.sel, u.pos); u.pos = 0; KEY(OK_, 150); WAIT(50); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_VOLT && u.vd == 5 && f_range == 5, "OK, OK, DOWN: %d %d", u.sel, u.vd); u.sel = T_VOLT;
+    choose(T_POS); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_POS && u.pos == 25, "0 V, DOWN: %d %d", u.sel, u.pos); u.pos = 0; choose(T_VOLT); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_VOLT && u.vd == 5 && f_range == 5, "volts, DOWN: %d %d", u.sel, u.vd);
+    choose(T_EDGE); KEY(UP, 150); WAIT(60); i = u.fall; KEY(UP, 150); WAIT(60); SIM_CHECK(i == 1 && u.fall == 0, "the edge turns over with one key: %d %d", i, u.fall); choose(T_VOLT);
     KEY(TEST, 150); WAIT(100); SIM_CHECK(!u.run, "TEST"); f = cap_seq; WAIT(300); SIM_CHECK(f == cap_seq, "captures while stopped"); KEY(TEST, 150); WAIT(200); SIM_CHECK(u.run && cap_seq > f, "TEST again");
 #if PART == 7
     KEY(TEST, 1000); WAIT(100); SIM_CHECK(u.layout == BIG && u.run, "TEST long: %d", u.layout); u.layout = PANEL;
@@ -83,12 +111,17 @@ static void script(void)
 #if HAS_SLOW
     /* NORMAL: one pulse a second is caught, in the middle; SINGLE stops after it */
     sg.kind = 4; sg.pp = 3000; sg.off = 0; u.vd = 6; u.tb = 5; u.mode = NORMAL; u.level_auto = 0; u.level = 150; g.n = 0; f = cap_seq; WAIT(4300); n = cap_seq - f;
-    SIM_CHECK(n >= 4 && n <= 5 && m.trig > (int)g.n / 3 && m.trig < (int)g.n * 2 / 3 && abs(g.s[m.trig] - g.zero - 150) < 160, "NORMAL: %u events in 4.3 s, trigger at %d of %u", n, m.trig, g.n); WAIT(300); { int hit = 0; for (int y = 20; y < 100; y++) for (int x = 60; x < 200; x++) hit += lcd[y][x] == palette[6]; SIM_CHECK(u.waiting && hit > 30, "the last event is gone from the screen: %d dots", hit); } shot(dir, "normal");
+    SIM_CHECK(n >= 4 && n <= 5 && m.trig > (int)NCAP / 4 && m.trig < (int)NCAP * 3 / 4, "NORMAL: %u events in 4.3 s, trigger at %d of %u", n, m.trig, (u32)NCAP); WAIT(300); { int hit = 0; for (int y = 20; y < 100; y++) for (int x = 60; x < 200; x++) hit += lcd[y][x] == palette[6]; SIM_CHECK(u.waiting && hit > 30, "the last event is gone from the screen: %d dots", hit); } shot(dir, "normal");
     u.mode = SINGLE; WAIT(1500); SIM_CHECK(!u.run && m.trig > 0, "SINGLE: run %d", u.run); WAIT(1300 - now / MS % 1000); /* between two pulses */ KEY(TEST, 100); WAIT(200); SIM_CHECK(u.run && u.waiting, "SINGLE waits: %d %d", u.run, u.waiting); shot(dir, "waiting");
     u.fall = 1; u.run = 1; WAIT(1500); SIM_CHECK(!u.run && m.trig > 2 && g.s[m.trig - 2] > g.s[m.trig + 2], "falling edge");
     /* the signal goes while the computer asks for data all the time: it waits all the same, and the picture comes back with the signal */
     sg.kind = 1; sg.hz = 1000; u.fall = 0; u.mode = NORMAL; u.run = 1; u.level_auto = 1; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(!u.waiting, "signal there, but waiting");
     sg.pp = 0; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(u.waiting, "signal gone, window open: not waiting"); sg.pp = 3000; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(!u.waiting, "signal back, still waiting");
+    /* one pulse a second, a window asks every 20 ms: it gets the samples of each event once, and says in between that the last one counts; run/stop while waiting does not spoil the picture */
+    { static uint64_t t0; static double sec; int got_ = 0, held = 0, wrong = 0; sg.kind = 4; sg.pp = 3000; u.level_auto = 0; u.level = 150; u.tb = 5; WAIT(1200); f = 0; t0 = now;
+      for (i = 0; i < 200; i++) { ask("d"); WAIT(20); h = answer('d'); q = (void *)(h + 1); if (q->n && q->seq != f) { const u16 *s = (void *)(q + 1); u32 top = 0; for (u32 k = 0; k < q->n; k++) top += s[k] > q->zero + 100; got_++; f = q->seq; wrong += top < 5 || q->trig < 1; } else if (!q->n) held += q->held; }
+      sec = (now - t0) / 72e6; SIM_CHECK(got_ > 3 && fabs(got_ - sec) < 1.6 && !wrong && held > 100, "window in NORMAL: %d events with samples in %.1f s, %d without the pulse, %d times held", got_, sec, wrong, held);
+      WAIT(1300 - now / MS % 1000); int a = 0, b = 0; for (int y = 20; y < 210; y++) for (int x = 20; x < 240; x++) a += lcd[y][x] == palette[6]; KEY(TEST, 100); WAIT(150); for (int y = 20; y < 210; y++) for (int x = 20; x < 240; x++) b += lcd[y][x] == palette[6]; SIM_CHECK(!u.run && a > 200 && abs(a - b) < 20, "stopped while waiting: %d dots of the last event, before %d", b, a); KEY(TEST, 100); WAIT(100); SIM_CHECK(u.run, "runs again"); }
     /* back to the automatic level from one that is out of reach */
     sg.kind = 1; sg.hz = 1000; u.fall = 0; u.mode = AUTO; u.run = 1; u.level_auto = 1; WAIT(300); u.mode = NORMAL; ask("d HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"); WAIT(400); f = cap_seq; WAIT(300); SIM_CHECK(u.waiting && cap_seq == f && m.level > m.hi, "level out of reach: %d %u", u.waiting, cap_seq - f);
     ask("d h"); WAIT(400); SIM_CHECK(!u.waiting && cap_seq > f + 2 && abs(m.level - (m.hi + m.lo) / 2) < 12, "automatic level again: waiting %d, %u events, level %d", u.waiting, cap_seq - f, m.level);
@@ -114,7 +147,11 @@ static void script(void)
 #if PART != 4
     ask("p 9000"); WAIT(200); h = answer('p'); { const u16 *b = (u16 *)(h + 1); int d = 0; for (u32 k = 0; k < h->n; k++) d += b[k] != (u16)(k * 40503u >> 3); SIM_CHECK(!d && h->n == 4500, "pattern: %d wrong", d); }
 #endif
+#if HAS_SCPI
+    scpi_test();
+#endif
     ask("i"); WAIT(100); SIM_CHECK(gotn > (PART == 7 ? 80 : 20) && !memcmp(got, "DSO-TC2 0.2", 11) && got[gotn - 1] == '\n', "text");
+#endif
 #endif
 #if PART == 7
     /* settings survive a restart */
