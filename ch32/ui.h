@@ -41,8 +41,8 @@ void ui_roll_clear(void);
 int ui_roll_rows(const uint8_t **lo, const uint8_t **hi, int *width, int *mid);                  /* rows of the picture per column; column that comes next */
 int ui_autoset(struct ui *u, const struct meas *m, int step);                          /* 1 = settings changed, capture again with step + 1 */
 enum { MENU_SCOPE, MENU_TESTER, MENU_GEN, MENU_ZERO, MENU_ITEMS };
-void ui_menu(int sel, int bat_mv, int charging);
 struct gen { int khz, duty, sel; };
+void ui_menu(int sel, const struct ui *u, const struct gen *q, int bat_mv, int charging);
 int gen_key(struct gen *g, int up);
 void ui_gen(const struct gen *g);
 void ui_note(const char *title, const char *a, const char *b);                        /* a page with two lines of text */

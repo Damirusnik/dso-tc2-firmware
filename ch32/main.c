@@ -518,7 +518,7 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
 static void paint(void)
 {
 #if HAS_TESTER
-    if (mode == M_MENU) { ui_menu(menu_sel, bat_mv, 0); return; }
+    if (mode == M_MENU) { ui_menu(menu_sel, &u, &gen, bat_mv, 0); return; }
 #endif
 #if PART == 7
     if (mode == M_GEN) { ui_gen(&gen); return; }

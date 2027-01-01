@@ -359,14 +359,35 @@ int ui_autoset(struct ui *u, const struct meas *m, int step)
 /* ---------- menu, generator, notes ---------- */
 static const char *const item_name[MENU_ITEMS] = { "Осциллограф", "Тестер деталей", "Генератор", "Калибровка нуля" };
 static void title(const char *s, int bat_mv, int charging) { box(0, 0, W, BARH - 1, BAR); text(4, 2, s, WHITE); battery(bat_mv, charging); }
-void ui_menu(int sel, int bat_mv, int charging)
+static void rim(int x, int y, int w, int h, int t, int c) { box(x, y, w, t, c); box(x, y + h - t, w, t, c); box(x, y, t, h, c); box(x + w - t, y, t, h, c); }
+/* 72 x 44 dots, made of boxes: a bitmap would take 400 bytes each */
+static void icon(int i, int x, int y)
 {
+    static const u8 scope[][4] = { { 4, 32, 14, 3 }, { 16, 10, 3, 25 }, { 16, 10, 18, 3 }, { 32, 10, 3, 25 }, { 32, 32, 18, 3 }, { 48, 10, 3, 25 }, { 48, 10, 20, 3 } },
+        part[][4] = { { 0, 20, 14, 3 }, { 58, 20, 14, 3 } }, zero[][4] = { { 0, 21, 24, 3 }, { 48, 21, 24, 3 } },
+        gen[][4] = { { 2, 32, 12, 3 }, { 13, 8, 3, 27 }, { 13, 8, 15, 3 }, { 26, 8, 3, 27 }, { 28, 32, 12, 3 }, { 39, 8, 3, 27 }, { 39, 8, 15, 3 }, { 52, 8, 3, 27 }, { 54, 32, 12, 3 } };
+    static const struct { const u8 (*b)[4]; int n; } set[MENU_ITEMS] = { { scope, N(scope) }, { part, N(part) }, { gen, N(gen) }, { zero, N(zero) } };
+    if (i == MENU_SCOPE) { rim(x, y, 72, 44, 2, AXIS); for (int k = 1; k < 6; k++) box(x + 12 * k, y + 2, 1, 40, AXIS); box(x + 2, y + 21, 68, 1, AXIS); }
+    if (i == MENU_TESTER) rim(x + 12, y + 11, 48, 21, 3, TRACE);
+    if (i == MENU_GEN) for (int k = 0; k < 7; k++) box(x + 64 + k, y + 27 + k, 1, 13 - 2 * k, TRACE);
+    if (i == MENU_ZERO) rim(x + 27, y + 6, 18, 33, 3, TRACE);
+    for (int k = 0; k < set[i].n; k++) { const u8 *b = set[i].b[k]; box(x + b[0], y + b[1], b[2], b[3], TRACE); }
+}
+/* the list on the left, on the right what the chosen item is set to */
+void ui_menu(int sel, const struct ui *u, const struct gen *q, int bat_mv, int charging)
+{
+    char a[32], *o = a; const char *b;
     clear(); title("DSO-TC2", bat_mv, charging);
-    for (int i = 0; i < MENU_ITEMS; i++) {
-        int y = 32 + 44 * i; if (i == sel) box(8, y, W - 16, 40, SEL);
-        big(20, y + 4, item_name[i], i == sel ? WHITE : GREY);
-    }
-    text(20, 216, "ВВЕРХ, ВНИЗ - выбор, OK - вход", AXIS);
+    for (int i = 0; i < MENU_ITEMS; i++) { int y = 30 + 46 * i; if (i == sel) box(0, y, 136, 40, SEL); text(8, y + 12, item_name[i], i == sel ? WHITE : GREY); }
+    box(144, 30, 168, 178, BAR); icon(sel, 192, 58);
+    if (sel == MENU_SCOPE) {
+        signed_value(o, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); o += len(o); cat(o, ", "); ui_value(o + 2, ui_tb_us(u), US);
+        b = u->ac ? u->x10 ? "AC, щуп X10" : "AC, щуп X1" : u->x10 ? "DC, щуп X10" : "DC, щуп X1";
+    } else if (sel == MENU_GEN) { o = num(o, q->khz); cat(o, " кГц, "); o = num(o + 6, q->duty); cat(o, " %"); b = "выход 5 В"; }
+    else if (sel == MENU_TESTER) { cat(o, "3 гнезда: 1 2 3"); b = "деталь, затем TEST"; }
+    else { cat(o, "около 3 секунд"); b = "щуп снять"; }
+    text(228 - 4 * len(a), 134, a, WHITE); text(228 - 4 * len(b), 160, b, GREY);
+    text(20, 221, "ВВЕРХ, ВНИЗ - выбор, OK - вход", AXIS);
 }
 int gen_key(struct gen *g, int up)
 {

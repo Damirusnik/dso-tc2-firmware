@@ -91,7 +91,10 @@ static int selftest(void)
         ui_defaults(&u); int k = 0; m = (struct meas){ 0 }; while (ui_autoset(&u, &m, k) && ++k < 20) { g = make(&u, DC, 0, 0, v, 0, .02 * ui_mv_div(&u), N); measure(&u, &g, &m); }
         CHECK(k <= 11 && abs(m.mean / 16 - u.pos) < 300 && fabs(ui_uv(&u, &g, m.mean) / 1000. - v) < 200, "auto DC %.0f: %lld, %d steps, position %d", v, (long long)ui_uv(&u, &g, m.mean), k, u.pos);
     }
-    for (int i = 0; i < MENU_ITEMS; i++) WHOLE(ui_menu(i, 3800, 1));
+    for (int i = 0; i < MENU_ITEMS; i++) for (int k = 0; k < 680; k++) {       /* every setting stays inside the panel */
+        struct gen w = { 80, 100, 0 }; ui_defaults(&u); u.tb = k % 17; u.vd = k / 17 % 10; u.x10 = k / 170 & 1; u.ac = k / 340; WHOLE(ui_menu(i, &u, &w, 3800, 1));
+        CHECK(colour(136, 30, 143, 207, 0) == 8 * 178 && colour(144, 130, 147, 179, 3) == 4 * 50 && colour(308, 130, 311, 179, 3) == 4 * 50, "menu %d, setting %d: text too wide", i, k);
+    }
     struct gen q = { 1, 50, 0 }; for (int i = 0; i < 200; i++) { q.sel = i / 100; gen_key(&q, i % 100 < 90 ? 1 : -1); WHOLE(ui_gen(&q)); } CHECK(q.khz == 70 && q.duty == 90, "generator %d %d", q.khz, q.duty);
     printf(bad ? "%d failures\n" : "ok\n", bad); return bad != 0;
 }
@@ -100,7 +103,7 @@ int main(int c, char **v)
     if (c > 1 && !strcmp(v[1], "--selftest")) return selftest();
     if (c < 3) return 2;
     struct ui u; struct meas m; struct sig g; ui_defaults(&u); u.bat_mv = 3900;
-    if (!strcmp(v[2], "menu")) WHOLE(ui_menu(atoi(v[3]), 3900, 0));
+    if (!strcmp(v[2], "menu")) { struct gen q = { 1, 50, 0 }; WHOLE(ui_menu(atoi(v[3]), &u, &q, 3900, 0)); }
     else if (!strcmp(v[2], "gen")) { struct gen q = { atoi(v[3]), atoi(v[4]), atoi(v[5]) }; WHOLE(ui_gen(&q)); }
     else if (!strcmp(v[2], "note")) WHOLE(ui_note("Калибровка нуля", "Отсоедините щуп, нажмите OK", "MENU - отмена"));
     else {
