@@ -1,0 +1,99 @@
+package io.github.damirusnik.tc2
+
+/** Picture of the component tester, drawn by the same rules as tester.c. Pages of the Function menu come over the one before: feed every page. */
+class Page {
+    val px = IntArray(W * H) { BLACK }
+    private var shown = 0
+    private class Obj(val name: ByteArray, val size: Int, val x: Int, val y: Int, val x2: Int, val y2: Int, val fg: Int, val bg: Int, val dots: Int, val fill: Boolean) { val text get() = String(name, Charsets.ISO_8859_1) }
+
+    private fun objects(b: ByteArray, from: Int): List<Obj> {
+        val out = ArrayList<Obj>(); var p = from
+        fun be(i: Int) = (b[i].toInt() and 255 shl 8) or (b[i + 1].toInt() and 255)
+        while (true) {
+            var q = p; while (q < b.size && b[q] != 0.toByte()) q++
+            val k = q - p; if (k == 0 || k > 60 || q + 10 > b.size) return out
+            val t = b.copyOfRange(p, q)
+            if (String(t, Charsets.ISO_8859_1) == "Fill") {
+                if (q + 11 > b.size) return out
+                val o = Obj(t, 0, be(q + 1), be(q + 3), be(q + 5), be(q + 7), be(q + 9), 0, 0, true)
+                if (o.x > o.x2 || o.y > o.y2 || o.x2 >= W || o.y2 >= H) return out
+                out.add(o); p = q + 11; continue
+            }
+            val s = b[q + 1].toInt() and 255; val x = be(q + 2); val y = be(q + 4); if (s !in 8..96 || x >= W || y >= H) return out
+            var d = 0; var i = 0; while (i < k) { val two = t[i] < 0; d += ((if (two) s else s / 2) + 7) / 8 * s; i += if (two) 2 else 1 }
+            if (q + 10 + d > b.size) return out
+            out.add(Obj(t, s, x, y, 0, 0, be(q + 6), be(q + 8), q + 10, false)); p = q + 10 + d
+        }
+    }
+    private fun rgb(v: Int) = BLACK or ((v shr 11) * 255 / 31 shl 16) or ((v shr 5 and 63) * 255 / 63 shl 8) or ((v and 31) * 255 / 31)
+    private fun box(x1: Int, y1: Int, x2: Int, y2: Int, c: Int) { val v = rgb(c); for (y in y1..y2) px.fill(v, y * W + x1, y * W + x2 + 1) }
+    private fun frame(x1: Int, y1: Int, x2: Int, y2: Int, c: Int) { box(x1, y1, x2, y1, c); box(x1, y2, x2, y2, c); box(x1, y1, x1, y2, c); box(x2, y1, x2, y2, c) }
+    private fun rounded(x1: Int, y1: Int, x2: Int, y2: Int, c: Int, topOnly: Boolean) {
+        for ((i, a) in intArrayOf(6, 4, 3, 2, 1, 1).withIndex()) { box(x1 + a, y1 + i, x2 - a, y1 + i, c); if (!topOnly) box(x1 + a, y2 - i, x2 - a, y2 - i, c) }
+        box(x1, y1 + 6, x2, if (topOnly) y2 else y2 - 6, c)
+    }
+    private fun glyphs(o: Obj, b: ByteArray) {
+        var d = o.dots; var x = o.x; val s = o.size; var i = 0; val fg = rgb(o.fg); val bg = rgb(o.bg)
+        while (i < o.name.size) {
+            val two = o.name[i] < 0; val w = if (two) s else s / 2; val row = (w + 7) / 8
+            for (j in 0 until minOf(s, H - o.y)) for (k in 0 until minOf(w, W - x)) px[(o.y + j) * W + x + k] = if (b[d + j * row + k / 8].toInt() and (0x80 shr k % 8) != 0) fg else bg
+            d += row * s; x += w; i += if (two) 2 else 1
+        }
+    }
+    private fun tabs(active: Int) {
+        box(0, 0, W - 1, H - 1, 0)
+        for ((i, r) in arrayOf(4 to 77, 79 to 159, 161 to 236, 238 to 315).withIndex()) if (i != active) rounded(r.first, 14, r.second, 47, TITLE, true)
+        box(0, 48, W - 1, 48, TITLE)
+    }
+    private fun symbol(code: Int) {
+        when (code) {
+            4 -> { box(92, 164, 116, 166, GREEN); box(203, 164, 227, 166, GREEN); for (i in 0..2) frame(116 + i, 150 + i, 203 - i, 180 - i, GREEN) }
+            5 -> { box(92, 164, 152, 166, GREEN); box(167, 164, 227, 166, GREEN); box(150, 144, 153, 186, GREEN); box(166, 144, 169, 186, GREEN) }
+            6 -> {
+                val arc = intArrayOf(8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0); box(92, 148, 120, 150, GREEN); box(200, 148, 227, 150, GREEN)
+                for (k in 0..3) for (j in 0..11) { val x = 120 + 20 * k; val a = arc[j]; val e = (if (j > 0) arc[j - 1] + 1 else 10).coerceIn(a + 3, maxOf(a + 3, 10)).coerceAtMost(10); if (e > a) { box(x + a, 139 + j, x + e - 1, 139 + j, GREEN); box(x + 20 - e, 139 + j, x + 19 - a, 139 + j, GREEN) } }
+            }
+        }
+    }
+    private fun voltmeter(y: Int) {
+        val half = intArrayOf(10, 10, 10, 9, 9, 9, 8, 7, 6, 4, 2)
+        for (j in -10..10) { val a = half[Math.abs(j)]; box(244 - a, y + j, 244 + a, y + j, INK); if (a > 2 && j > -9 && j < 9) box(246 - a, y + j, 242 + a, y + j, PANEL) }
+        for (i in 0..8) { box(240 + i / 2, y - 4 + i, 241 + i / 2, y - 4 + i, INK); box(248 - i / 2, y - 4 + i, 249 - i / 2, y - 4 + i, INK) }
+        box(200, y, 233, y, INK); box(255, y, 288, y, INK); box(200, y, 200, y + 12, INK); box(288, y, 288, y + 12, INK); frame(197, y + 12, 203, y + 18, INK); frame(285, y + 12, 291, y + 18, INK)
+    }
+
+    /** [raw] with the 3-byte header; false if nothing in it could be read */
+    fun draw(raw: ByteArray): Boolean {
+        if (raw.size < 16) return false
+        val code = raw[0].toInt() and 255; val o = objects(raw, 3); if (o.isEmpty()) return false
+        var tab = -1; var item = 0
+        for (a in o) if (!a.fill && a.size == 16) {
+            if (a.y == 24 && a.bg == 0) listOf("Setting", "Function", "Explain", "About").indexOf(a.text).let { if (it >= 0) tab = it }
+            if (a.x == 46 && a.y in 64..208 && a.fg == GREEN && (a.y - 64) % 24 == 0) item = (a.y - 64) / 24 + 1
+        }
+        if (code in 1..13 && tab < 0) {
+            box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, 0)
+            if (code <= 2) {
+                box(84, 156, 283, 231, SOCKET); for (r in 0..1) for (i in 0..6) { val x = (if (i < 3) 96 else 100) + 24 * i; frame(x, 163 + 31 * r, x + 20, 192 + 31 * r, TITLE) }
+                box(44, 225, 83, 229, TITLE); rounded(22, 219, 46, 233, SOCKET, false)
+            } else symbol(code)
+            shown = code
+        } else if (tab >= 0) {
+            if (shown != 32 + tab || tab == 1) { tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL, false) }
+            if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE) }
+            shown = if (tab == 1 && item > 0) 64 + item else 32 + tab
+        } else if (item > 0 && shown != 64 + item) {
+            if (shown != 33 && shown < 64) tabs(1)
+            rounded(188, 56, 300, 232, PANEL, false); shown = 64 + item
+            if (item == 2) voltmeter(190)
+            if (item == 5 || item == 6) { frame(198, 64, 232, 112, 0xBC40); for (i in 0..2) box(205 + 10 * i, 113, 206 + 10 * i, 190, 0xBC40) }
+            if (item == 3) frame(190, 144, 293, 160, OUTLINE)
+        }
+        for (a in o) if (a.fill) box(a.x, a.y, a.x2, a.y2, a.fg) else glyphs(a, raw)
+        return true
+    }
+    /** the texts in reading order, without the pictures that are letters too */
+    fun texts(raw: ByteArray) = objects(raw, 3).filter { !it.fill && it.name[0] >= 0 && it.text !in setOf("!", "$", " ") }.sortedWith(compareBy({ it.y }, { it.x })).map { it.text.replace('{', 'Ω').replace('}', 'µ') }
+
+    companion object { const val W = 320; const val H = 240; const val BLACK = 0xFF shl 24; const val TITLE = 0x2B12; const val SOCKET = 0x7FFF; const val PANEL = 0x2945; const val INK = 0xFFFF; const val GREEN = 0x07E0; const val OUTLINE = 0x5D9F }
+}

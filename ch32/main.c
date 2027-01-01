@@ -205,7 +205,7 @@ static int keys_poll(void);
 static void capture(void)                 /* as it comes; 0 samples if a key or a command broke a long one off */
 {
     u32 ticks, code = pick(&ticks), t0 = CYC, limit; adc_start(NCAP, code, ticks, 0, 0);
-    limit = ui_tb_us(&u) * 20 * MHZ + 10000 * MHZ; g.n = 0;
+    limit = NCAP * (MHZ * 1000000 / adc_rate) + 10000 * MHZ; g.n = 0;       /* not from the time/div: the buffer is often longer than the screen */
     while (R(DMA + 0x0C)) {
         if (CYC - t0 > limit) { S.err |= 1; break; }
         usb_poll(); if (CYC - t0 > 30000 * MHZ && (keys_poll() || line_ready)) { adc_stop(); return; }
@@ -437,7 +437,6 @@ static void stream(const char *p)
     adc_stop(); h.magic[3] = 'e'; h.n = sent; h.err = err; if (err != 4) send(&h, sizeof h);
 }
 #endif
-#if HAS_SCOPE
 static void data(void)
 {
     const u8 *lo, *hi; int w, mid, head = ui_roll_rows(&lo, &hi, &w, &mid), rolls = ui_rolls(&u);
@@ -446,7 +445,6 @@ static void data(void)
     header('d', sizeof f / 2 + f.n, S.frame_us, S.err, S.code, 2); send_part(&f, sizeof f, 0);
     if (rolls) { send_part(lo, w, 0); send(hi, w); } else send(_cap, f.n * 2);
 }
-#endif
 static u32 command(const char *p)         /* 1 = the next picture goes to the computer too */
 {
     char c = *p++;
@@ -458,8 +456,8 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
             else if (*p != ' ' && ui_key(&u, *p == '_' ? ' ' : *p)) { any = 1; auto_step = -1; }
         }
         if (any) { redraw = 1; disarm(); if (old != scale() && u.run) g.n = 0; }
-        if (c == 'd') { data(); return 0; }
 #endif
+        if (c == 'd') { data(); return 0; }
         if (mode == M_TESTER) { header('s', 0, 0, 0, mode, 0); send(0, 0); return 0; }              /* the tester has no picture in memory: t sends the page */
         return 1;
     }

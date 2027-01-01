@@ -156,7 +156,7 @@ static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
 /* edges with hysteresis, falling ones with fall = 1; span = first to last edge in 1/256 sample; uneven = 1024 x variance of the period / its
    mean squared. */
 enum { EVEN = 60 };                                 /* spread of the period up to about a quarter */
-struct edges { u32 count, uneven; u64 span; s32 trig; };
+struct edges { u32 count, uneven, first, last; u64 span; s32 trig; };
 static void edges(const struct sig *g, int level, int gap, int filter, int fall, struct edges *e)
 {
     u64 last = 0, sq = 0; u32 armed = 0, m = fall ? 4095 : 0, mid = g->n / 2; s32 arm;
@@ -167,8 +167,8 @@ static void edges(const struct sig *g, int level, int gap, int filter, int fall,
         if ((s32)v < arm) armed = 1;
         else if (armed && (s32)v >= level) {
             u64 t = (u64)(i - 1) * 256 + ((s32)was < level ? (level - was) * 256 / (v - was) : 0), d = t - last;
-            if (e->count++) { e->span += d; sq += d * d; }
-            last = t; armed = 0;
+            if (e->count++) { e->span += d; sq += d * d; } else e->first = i;
+            last = t; armed = 0; e->last = i;
             if (e->trig < 0 || near(i, mid) < near(e->trig, mid)) e->trig = i;                /* the edge nearest to the middle */
         }
     }
@@ -197,13 +197,18 @@ void measure(const struct ui *u, const struct sig *g, struct meas *m)
     if (u->level_auto) m->level = half - g->zero;
     if (flat && u->level_auto) return;
     /* twice: every sample as it is, and the median of three against single spikes. The median swallows signals with fewer than about five
-       samples per period: then the plain count is far higher and still even. Uneven periods: no frequency, a wrong number is worse than none */
+       samples per period: then the plain count is far higher or the other one uneven. Uneven periods: no frequency, a wrong number is worse than none */
     struct edges e[2]; edges(g, half, gap, 0, u->fall, &e[0]); edges(g, half, gap, 1, u->fall, &e[1]);
-    const struct edges *x = &e[e[0].uneven < EVEN && e[0].count * 2 > e[1].count * 3 ? 0 : 1];
+    const struct edges *x = &e[e[0].uneven < EVEN && (e[0].count * 2 > e[1].count * 3 || e[1].uneven >= EVEN) ? 0 : 1];
     if (!flat) {
         for (u32 i = half >> HSHIFT, c = 0; i < BINS; i++) { c += hist[i]; m->duty = (c * 100 + g->n / 2) / g->n; }
         m->trig = x->trig;
-        if (x->count > 1 && x->uneven < EVEN && x->span) m->freq_hz = (u32)(((u64)g->rate * 256 * (x->count - 1) + x->span / 2) / x->span);
+        if (x->count > 1 && x->uneven < EVEN && x->span) {
+            m->freq_hz = (u32)(((u64)g->rate * 256 * (x->count - 1) + x->span / 2) / x->span);
+            u32 n = x->last - x->first, high = 0; sum = 0; sq = 0;                   /* whole periods only: a part of one would shift the mean */
+            for (u32 i = x->first; i < x->last; i++) { s32 v = g->s[i] & 4095, d = v - g->zero; sum += d; sq += (u32)(d * d); high += v >= half; }
+            m->mean = (int)(sum * 16 / (s64)n); m->rms = (int)root(sq * 256 / n); m->duty = (high * 100 + n / 2) / n;
+        }
     }
     if (!u->level_auto) {                            /* the level of the user: another search, the same filter */
         struct edges t; edges(g, u->level + g->zero, gap / 2 > 6 ? gap / 2 : 6, x == &e[1], u->fall, &t); m->trig = t.trig;
@@ -319,27 +324,34 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
 /* ---------- autoset: one step per capture ---------- */
 int ui_autoset(struct ui *u, const struct meas *m, int step)
 {
+    static const u8 tries[] = { 0, 3, 7, 10 };       /* from fast to slow: the other way round a high frequency shows up as a wrong low one */
+    enum { RANGE, FOUND = N(tries) + 1 };
+    static int stage, whole;                         /* RANGE, 1... looking for the frequency, FOUND; the swing at the slow time/div */
     int swing = m->hi - m->lo, top = m->hi > -m->lo ? m->hi : -m->lo, need, vd = u->vd;
-    if (!step) { u->run = 1; u->mode = AUTO; u->level_auto = 1; u->level = 0; u->pos = 0; u->vd = N(vds) - 1; u->tb = 7; return 1; }      /* the largest range first, 1 ms/div */
-    if (step > 9) return 0;
-    /* smallest range that shows the swing in 5 divisions and keeps the peaks away from the ends of the converter */
-    u32 mv = (u32)swing * vds[vd] / GAIN, peak = (u32)top * vds[vd] / GAIN;
-    for (need = 0; need < N(vds) - 1 && (mv > 5u * vds[need] || peak > 12u * vds[need]); need++);
-    if (swing < 12 && top < 12) need = vd > 3 ? vd - 3 : 0;                          /* only noise here: look closer */
-    if (need != vd) { u->vd = need; return 1; }
-    if (m->freq_hz) {                               /* about three periods on the screen */
+    if (!step) { u->run = 1; u->mode = AUTO; u->level_auto = 1; u->level = 0; u->pos = 0; u->vd = N(vds) - 1; u->tb = 8; stage = RANGE; return 1; }      /* the largest range first, 2 ms/div */
+    if (step > 16) return 0;
+    if (u->tb >= 7 || stage == FOUND) {              /* a fast time/div shows only a piece of a slow signal: no range from that */
+        /* smallest range that shows the swing in 5 divisions and keeps the peaks away from the ends of the converter */
+        u32 mv = (u32)swing * vds[vd] / GAIN, peak = (u32)top * vds[vd] / GAIN;
+        for (need = 0; need < N(vds) - 1 && (mv > 5u * vds[need] || peak > 12u * vds[need]); need++);
+        if (swing < 12 && top < 12) need = vd > 3 ? vd - 3 : 0;                      /* only noise here: look closer */
+        if (need == vd + 1 && swing < 560 && top < 1250) need = vd;                  /* a little over the limit: stay, or it jumps to and fro */
+        if (need != vd) { u->vd = need; return 1; }
+    }
+    if (stage == RANGE) {
+        if (swing < 12) { u->tb = 7; u->pos = top > 280 ? m->mean / 16 / 25 * 25 : 0; return 0; }      /* a direct voltage */
+        whole = swing; u->tb = tries[0]; stage = 1; return 1;
+    }
+    if (m->freq_hz && (u->tb >= 7 || stage == FOUND || swing * 2 > whole)) {         /* about three periods on the screen */
         u32 want = 3000000000u / m->freq_hz / 8; int tb = 0;                         /* ns per division */
         while (tb < ROLL - 1 && (u64)tbs[tb] * 1000 < want) tb++;
         int mid = (m->hi + m->lo) / 2, pos = top > 280 ? mid / 25 * 25 : 0;          /* off the screen: move the middle there */
+        stage = FOUND;
         if (tb != u->tb || pos != u->pos) { u->tb = tb; u->pos = pos; return 1; }
         return 0;
     }
-    if (swing < 12) { u->tb = 7; u->pos = top > 280 ? m->mean / 16 / 25 * 25 : 0; return 0; }          /* a direct voltage */
-    static const u8 tries[] = { 10, 3, 1, 7 }; int i = 0;                            /* a signal without a frequency: another time/div */
-    while (i < 4 && tries[i] != u->tb) i++;
-    if (i == 3) { u->tb = 10; return 1; }
-    if (i >= 2) { u->tb = 7; return 0; }
-    u->tb = tries[i + 1]; return 1;
+    if (stage < N(tries)) { u->tb = tries[stage++]; return 1; }
+    u->tb = 7; return 0;                             /* a signal without a frequency */
 }
 
 #if !defined PART || PART & 2

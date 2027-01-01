@@ -33,7 +33,7 @@ def base(w=W, h=H):
 def numbers(i, v):
     """texts for the line above the plot, from the samples themselves (the device counts the frequency)"""
     f = i["freq"]; out = [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---")]
-    if len(v): out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(v.mean(), "В")), ("Действ.", unit(float(np.sqrt((v ** 2).mean())), "В")), ("Мин", unit(v.min(), "В")), ("Макс", unit(v.max(), "В"))]
+    if len(v): out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В")), ("Действ.", unit(i["rms"] / 16 * i["scale"], "В")), ("Мин", unit(v.min(), "В")), ("Макс", unit(v.max(), "В"))]
     elif i["roll"]: out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В"))]
     return out + ([("Заполн.", f"{i['duty']} %")] if f else [])
 
@@ -148,7 +148,7 @@ def window():
     import tkinter as tk
     from tkinter import ttk
     from PIL import ImageTk
-    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False}; pg = pc.Page()
+    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False, "want": None, "first": True}; pg = pc.Page()
     style = ttk.Style(root); style.theme_use("clam")
     for n in ("TFrame", "TLabel", "TButton", "TSpinbox"): style.configure(n, background="#16202a", foreground=INK, bordercolor="#2b3a46", fieldbackground="#0b1015", arrowcolor=INK, font=("DejaVu Sans", 10))
     style.map("TButton", background=[("active", "#24527a")]); style.configure("On.TButton", background="#185ac8", foreground=INK)
@@ -164,7 +164,8 @@ def window():
             w.grid(row=0, column=k, sticky="we", padx=1); B[name] = w
     key = lambda c: lambda: link.press(c)
     def view(v):
-        st["view"] = v; link.call(lambda s: pc.block(s, f"o {2 if v == 'tester' else 1}", b"o")) if (v == "tester") != (st["data"] is not None and st["data"][0]["mode"] == 2) else None
+        change = (v == "tester") != (st["view"] == "tester"); st["view"] = v
+        if change: st["want"] = m = 2 if v == "tester" else 1; link.call(lambda s: pc.block(s, f"o {m}", b"o"))
         redraw()
     line_(("signal", "Сигнал", lambda: view("signal")), ("spectrum", "Спектр", lambda: view("spectrum")), ("tester", "Тестер", lambda: view("tester")))
     line_(("run", "Пуск", key("_")), ("auto", "Авто", key("a")))
@@ -222,10 +223,13 @@ def window():
                 if k == "data":
                     i = a[0]; new = True; st["data"] = a; st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с")); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В"))
                     B["ac"].config(text="AC" if i["ac"] else "DC"); B["x10"].config(text="X10" if i["x10"] else "X1"); B["mode"].config(text=MODE[i["tmode"] % 3]); B["edge"].config(text="Спад" if i["fall"] else "Фронт")
-                    if i["mode"] == 0: link.call(lambda s: pc.block(s, "o 1", b"o"))      # the device shows its menu: the window wants the scope
-                    if i["mode"] == 2 and st["view"] != "tester": st["view"] = "tester"
+                    if i["mode"] == st["want"]: st["want"] = None
+                    if st["want"] is None:
+                        if i["mode"] == 0 and st["first"]: st["first"] = False; st["want"] = m = 2 if st["view"] == "tester" else 1; link.call(lambda s, m=m: pc.block(s, f"o {m}", b"o"))      # it starts with its menu; opened later, the menu stays
+                        elif i["mode"] and (i["mode"] == 2) != (st["view"] == "tester"): st["view"] = "tester" if i["mode"] == 2 else "signal"                            # changed on the device
                     dt = time.time() - st["t"]
                     if dt > 2: root.title(f"DSO-TC2: {st['n'] / dt:.0f} снимков/с" + (f", аккумулятор {i['bat'] / 1000:.2f} В" if i["bat"] else "") + (", ждёт запуска" if i["waiting"] else "")); st["n"], st["t"] = 0, time.time()
+                elif k == "link": st["first"] = True; say(a[0].split(" resets")[0])
                 elif k == "page": pg.draw(a[0]); new = True; say("  ".join(pc.texts(a[0]))[:150])
                 elif k == "lost": root.title("DSO-TC2: нет связи"); say(f"Нет связи: {a[0]}"); st["rec"] = False; B2.config(text="Запись")
                 elif k == "rec": st["rec"] = False; B2.config(text="Запись"); say(a[0])
