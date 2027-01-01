@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the trial scope program in the RAM of the original CH32F103C8T6 of the DSO-TC2, over ST-Link.
+"""Run the trial scope program in the RAM of the original CH32F103C8T6 of the DSO-TC2, over ST-Link or an Arduino Nano (nano-swd/).
 
 The flash is never written and the read protection is not touched. Switching the device off brings the vendor firmware back.
 Programs 1 and 4 need the device in oscilloscope mode: they take over the clock, the pins and the display as they are.
@@ -8,6 +8,7 @@ Program 2 sets up everything by itself: start it from the menu of the vendor fir
   ch32.py check        read only: is it the CH32, are the pins and the clock as expected
   ch32.py run 1|2|4    load build/ramN.bin and start it: 1 scope with ranges and autoset, 2 menu and tester, 4 trigger modes and roll
   ch32.py state        counters of the running program
+  ch32.py --nano PORT run 2    the same through the Nano, all commands above
   ch32.py --selftest   no hardware
 """
 import struct, subprocess, sys, time
@@ -85,16 +86,18 @@ def show(c, seconds=1.0):
     print(b); print(f"{(b['frames'] - a['frames']) / seconds:.1f} frames per second, core {c.r(0xE000EDF0):08x}")
 
 
-def main(what, part=None):
+def main(what, part=None, nano=None):
     b = part and image(int(part))
-    from pyocd.core.helpers import ConnectHelper
-    with ConnectHelper.session_with_chosen_probe(blocking=False, target_override="cortex_m", connect_mode="attach",
-                                                 resume_on_disconnect=False, options={"frequency": 1000000}) as s:
-        c = Chip(s.target); bad = c.check(what == "state" or part == "2")
+    def work(t):
+        c = Chip(t); bad = c.check(what == "state" or part == "2")
         if bad: sys.exit("refused: " + ", ".join(bad))
         if what == "check": return print("pins and clock are fine;", "our program is running" if c.state() else "vendor firmware")
         if what == "run": c.run(b); time.sleep(.5)
         show(c)
+    if nano: sys.path.insert(0, str(HERE / "nano-swd")); from nano import Nano; return work(Nano(nano))
+    from pyocd.core.helpers import ConnectHelper
+    with ConnectHelper.session_with_chosen_probe(blocking=False, target_override="cortex_m", connect_mode="attach",
+                                                 resume_on_disconnect=False, options={"frequency": 1000000}) as s: work(s.target)
 
 
 class Fake:                                                         # memory and registers of a CH32 in oscilloscope mode
@@ -128,11 +131,16 @@ def selftest():
         try: c.w(a, [0])
         except AssertionError: continue
         raise SystemExit("write allowed at " + hex(a))
+    if (HERE / "nano-swd/build/sim").exists():                      # the same loading bit by bit: the program of the Nano against the model of the chip
+        sys.path.insert(0, str(HERE / "nano-swd")); from nano import Nano
+        t = Nano(sim=str(HERE / "nano-swd/build/sim"))
+        for part in PARTS: b = image(part); t.write32(RAM, 0); Chip(t).run(b); assert struct.pack("<256I", *t.read_memory_block32(RAM, 256)) == b[:1024] and t.read_core_register("pc") == RAM and t.read_core_register("msp") == TOP
     print("ch32.py ok")
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = sys.argv[1:]; nano = None
+    if a[:1] == ["--nano"]: nano, a = a[1], a[2:]
     if a == ["--selftest"]: selftest()
-    elif a in (["check"], ["state"]) or a[:1] == ["run"] and a[1:] in ([str(n)] for n in PARTS): main(*a)
+    elif a in (["check"], ["state"]) or a[:1] == ["run"] and a[1:] in ([str(n)] for n in PARTS): main(*a, nano=nano)
     else: sys.exit(__doc__)

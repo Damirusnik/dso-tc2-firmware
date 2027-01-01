@@ -40,7 +40,14 @@ t-pc:
 	python3 pc.py --selftest
 t-app:
 	python3 app.py --selftest
-t-ch32: build/ram1.bin build/ram2.bin build/ram4.bin
+t-ch32: build/ram1.bin build/ram2.bin build/ram4.bin nano-swd/build/sim
+	python3 -B nano-swd/nano.py --sim nano-swd/build/sim
 	python3 ch32.py --selftest
-.PHONY: all test t-host t-sim t-sim1 t-sim2 t-sim4 t-pc t-app t-ch32
+# Arduino Nano as a probe; avr-gcc is needed only for this
+nano: nano-swd/build/nano.hex
+nano-swd/build/nano.hex: nano-swd/nano_swd.c
+	mkdir -p nano-swd/build && avr-gcc -mmcu=atmega328p -DF_CPU=16000000UL -Os -Wall -o nano-swd/build/nano.elf $< && avr-objcopy -O ihex nano-swd/build/nano.elf $@ && avr-size nano-swd/build/nano.elf
+nano-swd/build/sim: nano-swd/nano_swd.c nano-swd/target.h
+	mkdir -p nano-swd/build && gcc -DSIM -O1 -g -Wall -Wno-misleading-indentation -fsanitize=address,undefined -o $@ $<
+.PHONY: nano all test t-host t-sim t-sim1 t-sim2 t-sim4 t-pc t-app t-ch32
 .SECONDARY:
