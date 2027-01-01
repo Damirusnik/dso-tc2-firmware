@@ -20,10 +20,10 @@ build/%.bin: build/%.elf
 build/host: host.c ui.c ui.h build/font.h
 	$(HOSTCC) host.c ui.c -lm -o $@
 build/sim: sim.c sim.h $(DEP)
-	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=16 sim.c ui.c tester.c -lm -o $@
+	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -no-pie -fno-pie -fsanitize=undefined -fno-sanitize-recover=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=16 sim.c ui.c tester.c -lm -o $@
 # the trials for RAM in the same model, with the buffer that the real program has left
 build/sim%: build/ram%.elf sim.c sim.h $(DEP)
-	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -Wno-unused -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=8 -DHSHIFT=3 -DPART=$* -DNAME='"0.2 ch32 ram$* sim"' -DSIMCAP=`python3 ch32.py --samples $*` sim.c ui.c tester.c -lm -o $@
+	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -Wno-unused -no-pie -fno-pie -fsanitize=undefined -fno-sanitize-recover=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=8 -DHSHIFT=3 -DPART=$* -DNAME='"0.2 ch32 ram$* sim"' -DSIMCAP=`python3 ch32.py --samples $*` sim.c ui.c tester.c -lm -o $@
 # the same with each arrangement of the two bars, for mock.py
 build/host%: host.c ui.c ui.h build/font.h
 	$(HOSTCC) -UBARS -DBARS=$* host.c ui.c -lm -o $@

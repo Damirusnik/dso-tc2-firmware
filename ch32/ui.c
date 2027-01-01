@@ -158,6 +158,7 @@ int ui_back(struct ui *u)
     if (u->sel == T_POS) u->pos = 0; else u->level_auto = 1, u->level = 0;
     return 1;
 }
+void ui_layout(struct ui *u) { u->layout = ONLY_PANEL ? PANEL : (u->layout + 1) % LAYOUTS; }
 int ui_key(struct ui *u, char k)
 {
     static const char set[] = "<>+-cxerHJPO", id[] = { T_TIME, T_TIME, T_VOLT, T_VOLT, T_COUP, T_PROBE, T_EDGE, T_MODE, T_LEVEL, T_LEVEL, T_POS, T_POS };
@@ -169,7 +170,7 @@ int ui_key(struct ui *u, char k)
     else if (k == 'h') { u->level_auto = 1; u->level = 0; u->pos = 0; }
     else if (k == 'm') ui_ok(u, 0);
     else if (k == 'u' || k == 'n') ui_adjust(u, k == 'u' ? 1 : -1);
-    else if (k == 'l') u->layout = ONLY_PANEL ? PANEL : (u->layout + 1) % LAYOUTS;
+    else if (k == 'l') ui_layout(u);
     else return 0;
     return 1;
 }

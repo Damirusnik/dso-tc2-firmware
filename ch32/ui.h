@@ -44,6 +44,7 @@ void ui_defaults(struct ui *u);
 void ui_adjust(struct ui *u, int up);              /* UP: 1, DOWN: -1 */
 void ui_ok(struct ui *u, int held);                /* OK, short or long */
 int ui_back(struct ui *u);                         /* long TEST: the chosen level or position back to its start; 0 = nothing to do here, change the layout */
+void ui_layout(struct ui *u);                      /* the next one; the trials in RAM have only the panel */
 int ui_key(struct ui *u, char k);                  /* '<' '>' time, '-' '+' volts, ' ' run/stop, 'm' next item, 'u' 'n' up and down, 'l' layout,
                                                       'c' coupling, 'x' probe, 'e' edge, 'r' trigger mode, 'H' 'J' level, 'P' 'O' position up and down, 'h' both
                                                       back; 1 = known key */

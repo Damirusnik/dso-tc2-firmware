@@ -85,9 +85,17 @@ static void script(void)
     choose(T_POS); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_POS && u.pos == 25, "0 V, DOWN: %d %d", u.sel, u.pos); u.pos = 0; choose(T_VOLT); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_VOLT && u.vd == 5 && f_range == 5, "volts, DOWN: %d %d", u.sel, u.vd);
     choose(T_EDGE); KEY(UP, 150); WAIT(60); i = u.fall; KEY(UP, 150); WAIT(60); SIM_CHECK(i == 1 && u.fall == 0, "the edge turns over with one key: %d %d", i, u.fall); choose(T_VOLT);
     KEY(TEST, 150); WAIT(100); SIM_CHECK(!u.run, "TEST"); f = cap_seq; WAIT(300); SIM_CHECK(f == cap_seq, "captures while stopped"); KEY(TEST, 150); WAIT(200); SIM_CHECK(u.run && cap_seq > f, "TEST again");
-#if PART == 7
-    KEY(TEST, 1000); WAIT(100); SIM_CHECK(u.layout == BIG && u.run, "TEST long: %d", u.layout); u.layout = PANEL;
-#endif
+    KEY(TEST, 1000); WAIT(100); SIM_CHECK(u.layout == (PART == 7 ? BIG : PANEL) && u.run, "TEST long: %d", u.layout); u.layout = PANEL;
+    /* any keys in any order, short and long: nothing outside its limits, pictures go on (an index outside an array ends the test) */
+    {
+        struct ui was = u; u32 seed = 1, busy = 0; sg.kind = 1; sg.hz = 1000; sg.pp = 3000;
+        for (i = 0; i < 150; i++) {
+            static const int key[5] = { UP, DOWN, TEST, OK_, MENU_ }; seed = seed * 1103515245 + 12345; int k = key[(seed >> 16) % 5], ms = seed >> 24 & 3 ? 60 : 900; if (k == MENU_ && ms > 800) ms = 60;
+            f = S.frames; KEY(k, ms); WAIT(k == MENU_ ? 300 : 60); busy += S.frames != f;
+            SIM_CHECK(mode == M_SCOPE && u.layout < LAYOUTS && (PART == 7 || u.layout == PANEL) && (u32)u.sel < ITEMS && (u32)u.tb <= (u32)ui_tb_last() && (u32)u.vd < 10 && (u32)u.mode < MODES && armed < 4, "key %d for %d ms, number %u: mode %d layout %d item %d time %d volts %d trigger %d", k, ms, i, mode, u.layout, u.sel, u.tb, u.vd, u.mode);
+        }
+        SIM_CHECK(busy > 120, "pictures after %u of 150 keys", busy); WAIT(6000); u = was; u.tb = 5; u.vd = 6; u.run = 1; u.mode = AUTO; u.waiting = 0; g.n = 0; auto_step = -1; redraw = 1; WAIT(300); SIM_CHECK(near2(m.freq_hz, 1000, .01), "after the keys: %u Hz", m.freq_hz); sg.pp = 3300;
+    }
 #if HAS_AUTO
     /* AUTO key */
     for (i = 0; i < 8; i++) {

@@ -441,7 +441,7 @@ static void press(int k)
         if (k == K_UP || k == K_DOWN) { int old = scale(); ui_adjust(&u, k == K_UP ? 1 : -1); if (u.run && old != scale()) g.n = 0; }
         else if (k == K_OK || k == (K_OK | K_LONG)) ui_ok(&u, k != K_OK);
         else if (k == K_TEST) { u.run = !u.run; u.waiting = 0; }
-        else if (k == (K_TEST | K_LONG)) { if (!ui_back(&u)) u.layout = (u.layout + 1) % LAYOUTS; }
+        else if (k == (K_TEST | K_LONG)) { if (!ui_back(&u)) ui_layout(&u); }
         else if (k == K_MENU) { auto_step = 0; m = (struct meas){ 0 }; }
         else if (k == (K_MENU | K_LONG)) enter(M_MENU);
         disarm();
