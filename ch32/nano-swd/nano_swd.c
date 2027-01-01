@@ -13,13 +13,14 @@ typedef uint8_t u8; typedef uint32_t u32;
 #define D_LOW()   (DDRD |= 1 << 3)
 #define D_HIGH()  (DDRD &= ~(1 << 3))
 #define D_IN()    (PIND >> 3 & 1)
-#define HALF()    _delay_us(0.8)
+#define HALF()    _delay_us(2)
 static void start(void) { PORTD &= ~(3 << 2); DDRD &= ~(3 << 2); UCSR0A = 1 << U2X0; UBRR0 = 3; UCSR0C = 3 << UCSZ00; UCSR0B = 1 << RXEN0 | 1 << TXEN0; }
 static u8 get(void) { while (!(UCSR0A & 1 << RXC0)); return UDR0; }
 static void put(u8 c) { while (!(UCSR0A & 1 << UDRE0)); UDR0 = c; }
 #endif
 
-static void wr(u8 b) { if (b) D_HIGH(); else D_LOW(); CK_LOW(); HALF(); CK_HIGH(); HALF(); }
+/* the data line changes only while the clock is held low. On the device: no error in 13000 transfers, but 2 to 3 % fail while another SWD probe works on wires next to these */
+static void wr(u8 b) { CK_LOW(); if (b) D_HIGH(); else D_LOW(); HALF(); CK_HIGH(); HALF(); }
 static u8 rd(void) { CK_LOW(); HALF(); u8 b = D_IN(); CK_HIGH(); HALF(); return b; }
 static void bits(u32 v, u8 n) { while (n--) { wr(v & 1); v >>= 1; } }
 

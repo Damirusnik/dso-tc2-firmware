@@ -330,13 +330,16 @@ static void spi_arm(void)                 /* SPI1 slave, receive only, mode 0, 8
     R(DMA + 0x24) = SPI1 + 0x0C; R(DMA + 0x28) = HW(page_buf); R(DMA + 0x20) = PAGE_MAX; R(DMA + 4) = 0xF0; R(DMA + 0x1C) = 1u << 7 | 1;
     R(SPI1 + 4) = 1; R(SPI1) = 0x0400 | 1u << 6; page_len = 0; spi_on = 1;
 }
+/* The MM32 sends a page only after "ok": once when the tester opens, then after every page. Without it the MM32 waits for ever and its watchdog resets both chips after 2 s. */
+static void say(const char *s) { while (*s) uart_put(*s++); }
+static void next_page(void) { spi_arm(); page_at = 0; say("ok\r\n"); }
 static void spi_stop(void) { if (spi_on) { R(SPI1) = 0; R(SPI1 + 4) = 0; R(DMA + 0x1C) = 0; spi_on = 0; } }
 /* the end of a page: as many bytes as its header says, or the line silent for 20 ms */
 static int page_poll(void)
 {
     u32 n = PAGE_MAX - R(DMA + 0x20), want;
     if (n != page_at) { page_at = n; page_t = CYC; }
-    if (n < 3) { if (n && CYC - page_t > 20000 * MHZ) { S.page_err++; spi_arm(); page_at = 0; } return 0; }
+    if (n < 3) { if (n && CYC - page_t > 20000 * MHZ) { S.page_err++; next_page(); } return 0; }
     want = 3 + (page_buf[1] << 8 | page_buf[2]);
     if (n < want && CYC - page_t < 20000 * MHZ) return 0;
     page_len = n < want ? n : want; page_code = page_buf[0]; page_seq++; S.pages++;
@@ -351,7 +354,7 @@ static void tester_loop(void)
     if (r < 0) S.page_err++;
     if (v) bat_mv = v;
     /* the next page overwrites this one; the computer has until then to fetch it */
-    u32 keep = page_len; spi_arm(); page_len = keep; page_at = 0;
+    u32 keep = page_len; next_page(); page_len = keep;
 }
 #endif
 static int exists(int to) { return to > M_ZERO ? 0 : to == M_TESTER ? HAS_TESTER : to == M_SCOPE ? HAS_SCOPE : to == M_MENU ? HAS_TESTER : PART == 7; }
@@ -361,7 +364,7 @@ static void enter(int to)
     disarm(); roll_stop();
 #if HAS_TESTER
     if (mode == M_TESTER && to != M_TESTER) { spi_stop(); mm32(6, 1); wait_ms(20); key_held = key_new = 7; }
-    if (to == M_TESTER) { mm32(6, 0); tester_reset(); enter_t = CYC; wait_ms(100); spi_arm(); page_at = 0; }      /* the MM32 turns the key lines into SPI meanwhile; first page after 0.2 s */
+    if (to == M_TESTER) { mm32(6, 0); say("test\r\n"); tester_reset(); enter_t = CYC; wait_ms(160); next_page(); }      /* the MM32 turns the key lines into SPI meanwhile */
 #endif
     if (to == M_SCOPE && mode == M_MENU) mm32(6, 1);
     if (to != M_SCOPE && to != M_GEN) save();

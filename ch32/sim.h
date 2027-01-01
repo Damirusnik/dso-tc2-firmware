@@ -69,11 +69,15 @@ static int awake;                         /* after a reset the MM32 does nothing
 #else
 static int awake = 2;
 #endif
+static int ok_line, test_line;                                /* text from the CH32: the MM32 waits for "ok" before every page */
 static u8 ulog[4096]; static u32 ulogn; static uint64_t uart_free; static int key_down; static uint64_t key_until;
 static void mm32_take(u8 b)
 {
     static u8 w[6]; static int n; if (ulogn < sizeof ulog) ulog[ulogn++] = b;
     if (n < 6) w[n++] = b; else { memmove(w, w + 1, 5); w[5] = b; }
+    static char text[8]; memmove(text, text + 1, 7); text[7] = b;
+    if (!memcmp(text + 4, "ok\r\n", 4)) ok_line = 1;
+    if (!memcmp(text + 2, "test\r\n", 6)) test_line = 1;
     if (b != 0x38) return;
     if (n == 6 && (u8)(w[0] + w[1] + w[2] + w[3] - 45) == w[4] && w[2] - 15 < 10 && w[3] - 15 < 2) { if (awake < 2 && ++awake < 2) { n = 0; return; } f_khz = w[0] - 15; f_duty = w[1] - 15; f_range = w[2] - 15; f_ac = w[3] - 15; }
     else if (awake < 2) awake = 0;
@@ -91,11 +95,13 @@ static int tester_line(void) { return f_mode == 0; }
 static void mm32_tester(void)
 {
     static int was; int on = tester_line();
-    if (on && !was) { tester_t = now + 200 * MS; tester_step = 1; }
+    static uint64_t wait_t;
+    if (on && !was) { tester_t = now + 200 * MS; tester_step = 1; ok_line = test_line = 0; wait_t = now; }
+    if (on && tester_step == 1) SIM_CHECK(now < wait_t + 1900 * MS, "the MM32 hangs: no ok");
     if (!on) tester_step = 0;
     was = on;
-    if (tester_step == 1 && now > tester_t) { page_send("parts/001.bin"); tester_step = 2; tester_t = now + 1500 * MS; }
-    if (tester_step == 2 && now > tester_t) { page_send(result); tester_step = 3; }
+    if (tester_step == 1 && now > tester_t && ok_line && test_line) { ok_line = 0; page_send("parts/001.bin"); tester_step = 2; tester_t = now + 1500 * MS; }
+    if (tester_step == 2 && now > tester_t && ok_line) { ok_line = 0; page_send(result); tester_step = 3; }
 }
 
 /* ---------- time passes: samples and SPI bytes arrive ---------- */

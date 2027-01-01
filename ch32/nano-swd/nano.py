@@ -11,7 +11,11 @@ class Nano:
         if sim: p = subprocess.Popen([sim], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0); self.tx = p.stdin.write; self.rx = lambda n: self.exact(p.stdout.read, n)
         else:
             import serial; s = serial.Serial(port, 500000, timeout=1); time.sleep(2); s.reset_input_buffer(); self.tx = s.write; self.rx = lambda n: self.exact(s.read, n)
-        self.tx(b"V"); v = self.rx(2); assert v == b"N1", f"no probe program in the Nano: {v}"; self.attach()
+        self.tx(b"V"); v = self.rx(2); assert v == b"N1", f"no probe program in the Nano: {v}"
+        for k in range(5):
+            try: self.attach(); break
+            except IOError:
+                if k == 4: raise
     def exact(self, f, n):
         b = b""
         while len(b) < n:
