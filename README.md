@@ -15,17 +15,17 @@ affiliated with FNIRSI.
 
 ## ch32/
 
-Oscilloscope and screens for the chip that is in every DSO-TC2. **Not a release:** what runs on the device so far is a trial in RAM
-(capture, screen, buttons, USB, streaming without gaps at 265 kS/s with 16 bits or 529 kS/s with 8 bits). The rest works in the
-simulator and waits for the device: volts for all ranges, trigger modes, slow sweep, autoset, zero calibration, generator,
-pages of the component tester, start from flash.
+Oscilloscope and screens for the chip that is in every DSO-TC2. **Not a release:** on the device it runs only as trials in RAM, which are gone
+after power-off, each with a part of the functions because 20 KB are too little for all. Checked that way on one unit: volts, zero calibration, autoset,
+trigger modes, slow sweep, generator, menu, pages of the component tester, USB with the window on the computer, PulseView, recording without gaps
+(265 kS/s with 16 bits or 529 kS/s with 8 bits). **Not checked yet:** the flash build on a chip of its own, and the phone app on a phone.
 
 **Flashing replaces the stock firmware for good.** The chip is read protected, lifting the protection erases it, and we know of no
 copy. The flash build is meant for a separate CH32F103C8T6.
 
     make -C ch32                        # builds, and runs the tests and the simulator of the device
     python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep, 8 recording, 16 PulseView
-    python ch32/ch32.py run 1
+    python ch32/ch32.py run 1           # with an Arduino Nano instead of the ST-Link: --nano /dev/ttyUSB0 run 1, see ch32/nano-swd/
     python ch32/app.py                  # window on the computer: signal, spectrum, tester, recording
     python ch32/pc.py --help            # the same from the command line
     ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
@@ -33,6 +33,9 @@ copy. The flash build is meant for a separate CH32F103C8T6.
 
 Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
 with our unit, USB-A to C does. The texts on the screen are in Russian.
+
+Found on the way: the MM32 ignores 40 and 41 kHz, 39 and 41 % for the generator when they are sent the way the vendor firmware sends its commands,
+because the end mark 0x38 turns up inside them. `mm32()` in `ch32/main.c` gets around it.
 
 **PulseView, sigrok-cli.** The firmware also answers SCPI the way a Hameg HMO1002 does (`ch32/scpi.h`), so sigrok reads it without any program
 of ours. In RAM this needs trial 16; the flash build has it beside everything else. In PulseView: Connect to Device, driver "Hameg HMO",

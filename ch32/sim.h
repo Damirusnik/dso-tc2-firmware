@@ -95,8 +95,9 @@ static void mm32_take(u8 b)
     n = 0;
 }
 static u8 spi[20000]; static u32 spin, spik; static uint64_t spi_t0, tester_t; static int tester_step, spi_lost; static const char *result = "parts/002.bin";
-static const char *const DATA = "/projects/fnirsi-tc2-la-2026-12-29/";
-static void page_send(const char *name) { char p[300]; snprintf(p, sizeof p, "%s%s%s", getenv("HOME"), DATA, name); FILE *f = fopen(p, "rb"); if (!f) { printf("no %s\n", p); exit(2); } spin = fread(spi, 1, sizeof spi, f); fclose(f); spik = 0; spi_t0 = now; }
+static const char *const DATA = "/projects/fnirsi-tc2-la-2026-12-29/";      /* pages of the MM32 recorded on the device; not in the repository, without them the tester stays empty and its tests are left out */
+static int have_pages(void) { char p[300]; snprintf(p, sizeof p, "%s%sparts/001.bin", getenv("HOME"), DATA); return !access(p, R_OK); }
+static void page_send(const char *name) { char p[300]; snprintf(p, sizeof p, "%s%s%s", getenv("HOME"), DATA, name); FILE *f = fopen(p, "rb"); if (!f) return; spin = fread(spi, 1, sizeof spi, f); fclose(f); spik = 0; spi_t0 = now; }
 static int tester_line(void) { return f_mode == 0; }
 static void mm32_tester(void)
 {

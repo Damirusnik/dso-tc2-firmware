@@ -177,11 +177,12 @@ static void script(void)
 #endif
 #if HAS_TESTER
     menu_sel = 1; ulogn = 0; f = S.pages; KEY(OK_, 100); WAIT(150); SIM_CHECK(mode == M_TESTER && tester_line() && f_mode == 0 && logged("15 0F 15 38"), "tester: %d %d", mode, f_mode);
+    if (!have_pages()) printf("no recorded pages of the tester here: their tests are left out\n"); else {
     WAIT(400); SIM_CHECK(S.pages == f + 1 && bat_mv == 3790, "first page: %u, battery %d", S.pages - f, bat_mv); shot(dir, "testing"); WAIT(1700); SIM_CHECK(S.pages == f + 2 && !S.page_err && !spi_lost, "result: %u pages, %u errors, %d bytes lost", S.pages - f, S.page_err, spi_lost); shot(dir, "resistor");
     ask("t 0"); WAIT(50); h = answer('t'); SIM_CHECK(h->ch == 1259 && !memcmp(h + 1, spi, 1259), "page to the computer: %u bytes", h->ch); { static char t[20]; snprintf(t, sizeof t, "t %u", h->cycles); ask(t); } WAIT(50); h = answer('t'); SIM_CHECK(h->n == 0, "same page sent twice");
     { static const char *const more[] = { "parts/006.bin", "parts/008.bin", "parts/010.bin", "parts/014.bin", "parts/018.bin", "parts/004.bin", "buttons/001.bin", "buttons/002.bin", "buttons/003.bin" };
       for (i = 0; i < 9; i++) { f = S.pages; page_send(more[i]); WAIT(200); char t[20]; SIM_CHECK(S.pages == f + 1 && !S.page_err, "%s: %u pages, %u errors", more[i], S.pages - f, S.page_err); snprintf(t, sizeof t, "page%d", i); shot(dir, t); } }
-    spin = 700; spik = 0; spi_t0 = now; f = S.pages; WAIT(300); SIM_CHECK(S.pages == f + 1 && S.page_err >= 1, "broken-off page"); page_send("parts/002.bin"); WAIT(200); SIM_CHECK(S.pages == f + 2 && spi_lost == 0, "page after a broken one");
+    spin = 700; spik = 0; spi_t0 = now; f = S.pages; WAIT(300); SIM_CHECK(S.pages == f + 1 && S.page_err >= 1, "broken-off page"); page_send("parts/002.bin"); WAIT(200); SIM_CHECK(S.pages == f + 2 && spi_lost == 0, "page after a broken one"); }
     ask("d"); WAIT(50); { const struct info *z = (void *)(answer('d') + 1); SIM_CHECK(z->mode == M_TESTER && z->n == 0, "data in the tester"); }
 #if PART == 7
     ulogn = 0; ask("o 1"); WAIT(300); answer('o'); SIM_CHECK(mode == M_TESTER && !ulogn, "the tester is left only with POWER: %d, %u bytes", mode, ulogn);
