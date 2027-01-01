@@ -47,8 +47,8 @@ stops after each one. From the command line, ten pictures:
 ## android/
 
 Kotlin, Android 10 or newer, no permissions except access to the USB device. Shows signal, spectrum and tester pages, records without
-gaps to WAV. Checked on a Galaxy S21 (Android 15) with trial 8: signal, spectrum, generator, all keys, recordings at 132 and 529 kS/s. The tester pages are checked
-against the simulator only. Build: put the path of the Android SDK into `android/local.properties`
+gaps to WAV. Checked on a Galaxy S21 (Android 15) with the trials 1, 2, 4 and 8: signal, spectrum, generator, all keys, autoset, zero calibration, trigger modes, slow sweep,
+a page of the component tester, recordings at 132 and 529 kS/s. Build: put the path of the Android SDK into `android/local.properties`
 (`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host (OTG adapter).
 
 ## tester/
