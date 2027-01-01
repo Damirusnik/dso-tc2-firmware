@@ -6,7 +6,7 @@ static u32 per, mem[5120], dbg[4], tar, csw, sel, rdbuf, ctrl; static int n1, st
 static u32 *cell(u32 a) { static u32 aircr, nvic[64]; if (a == 0xE000ED0C) return &aircr; if (a >= 0xE000E180 && a < 0xE000E280 + 8) return &nvic[(a - 0xE000E180) / 4 % 64]; if (a >= 0x20000000 && a < 0x20005000) return &mem[(a - 0x20000000) / 4]; if (a >= 0x40000000 && a < 0x40030000) return &per; if (a >= 0xE000EDF0 && a < 0xE000EE00) return &dbg[(a - 0xE000EDF0) / 4]; return 0; }
 static u32 apread(void) {
     u32 *c = cell(tar), v = c ? *c : 0;
-    if (tar == 0xE000ED00) { v = 0x411FC231; c = &v; } if (tar == 0xE0042000) { v = 0x20036410; c = &v; } if (!c) sticky = 1; if (tar == 0xE000EDF0) v |= 1u << 16 | (dbg[0] & 2) << 16;
+    if (tar == 0xE000ED00) { v = 0x411FC231; c = &v; } if (tar == 0xE0042000) { v = 0x20036410; c = &v; } if (!c) sticky = 1; if (tar == 0xE000EDF0) v = (v & 0xFFFF) | 1u << 16 | (dbg[0] & 2) << 16;
     if (csw & 0x10) tar = (tar & ~1023u) | ((tar + (1 << (csw & 3))) & 1023);
     return v;
 }
