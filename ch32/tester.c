@@ -46,7 +46,7 @@ static void sockets(void)                          /* 2 x 7 contacts, the texts 
     for (int r = 0; r < 2; r++) for (int i = 0; i < 7; i++) { int x = (i < 3 ? 96 : 100) + 24 * i, y = 163 + 31 * r; frame(x, y, x + 20, y + 29, TITLE); }
     box(44, 225, 83, 229, TITLE); rounded(22, 219, 46, 233, SOCKET, 0);
 }
-/* The byte before the number of objects says where a part with two leads sits: 0 = sockets 1 and 2, 1 = 1 and 3, 2 = 2 and 3 (0 and 1 seen on the device, 2 follows from them).
+/* The byte before the number of objects says where a part with two leads sits: 0 = sockets 1 and 2, 1 = 1 and 3, 2 = 2 and 3 (all three seen on the device).
  * The symbol stands between the two numbers, a wire goes from each end down to its number. */
 static int pair; static const short num[3] = { 16, 160, 304 };
 static int middle(void) { return pair == 0 ? 88 : pair == 2 ? 232 : 160; }
