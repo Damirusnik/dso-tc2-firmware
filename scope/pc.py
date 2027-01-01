@@ -177,7 +177,7 @@ if __name__ == "__main__":
     elif w == "link": print(link(connect(), *map(float, a[1:2])))
     elif w == "stream" and len(a) in (3, 4, 5):
         t = time.time(); r, err, d = stream(connect(), float(a[2]), *map(int, a[3:])); open(a[1], "wb").write(d); w8 = a[4:] == ["8"]
-        print(f"{len(d) // (1 if w8 else 2)} samples of {8 if w8 else 16} bits, {r:.1f} per second, {len(d) / r / (1 if w8 else 2):.2f} s, " + ("without a gap" if not err else "STOPPED: " + {1: "the computer was too slow", 2: "by a key"}[err]))
+        print(f"{len(d) // (1 if w8 else 2)} samples of {8 if w8 else 16} bits, {r:.1f} per second, {len(d) / r / (1 if w8 else 2):.2f} s, " + ("without a gap" if not err else "STOPPED: " + {1: "this rate is too fast for the link", 2: "by a key"}[err]))
     elif w in ("trim", "pc14"): print(line(connect(), w[0] if w == "trim" else "z"))
     elif w == "reset": print(reset(connect()))
     elif w == "all" and len(a) == 2:

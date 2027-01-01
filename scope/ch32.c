@@ -3,7 +3,7 @@
  * used. PA1 = scope input, PB0-15 = display data, PC13/14/15 = DCX/WRX/RDX, PA15 = CSX. The MM32 holds a key code on PA5, PA7, PA4.
  * Commands over USB, one per line, as on the N32 (pc.py): i = info, s [keys] = screen, c = last capture, p <bytes> = test pattern.
  * New: w <samp> <div> <bits> <blocks> = samples without a gap, blocks of 64 bytes, 16 or 8 bits each; TEST or any byte from the computer
- * ends it. struct hdr 'w' comes first, struct hdr 'e' last: n = blocks sent, err 1 = the computer was too slow, 2 = stopped.
+ * ends it. struct hdr 'w' comes first, struct hdr 'e' last: n = blocks sent, err 1 = too fast for the link, 2 = stopped.
  * Switching the device off brings the vendor firmware back. */
 #include "ui.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32;
