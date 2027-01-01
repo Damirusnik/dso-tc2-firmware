@@ -21,9 +21,9 @@ static void script(void)
 {
     static int i; static u32 n, f; static const struct hdr *h; static const struct info *q;
     WAIT(300);
-    SIM_CHECK(S.mhz == 72 && (lcd_on || PART != 7) && !lcd_bad && mode == (HAS_TESTER ? M_MENU : M_SCOPE), "start: %u MHz, display %d %u, mode %d", S.mhz, lcd_on, lcd_bad, mode);
-#if FULL
-    SIM_CHECK(ulogn == 6 && !memcmp(ulog, "\x10\x41\x15\x10\x49\x38", 6) && f_range == 6 && f_ac == 1 && f_khz == 1 && f_duty == 50, "packet at power-on: %u bytes", ulogn);
+    SIM_CHECK(S.mhz == 72 && (lcd_on || !(PART & 2)) && !lcd_bad && mode == (HAS_TESTER ? M_MENU : M_SCOPE), "start: %u MHz, display %d %u, mode %d", S.mhz, lcd_on, lcd_bad, mode);
+#ifdef COLD
+    SIM_CHECK(ulogn == 60 && awake == 2 && !memcmp(ulog, "\x10\x41\x15\x10\x49\x38", 6) && f_range == 6 && f_ac == 1 && f_khz == 1 && f_duty == 50, "packet at power-on: %u bytes", ulogn);
 #endif
 #if HAS_TESTER
     shot(dir, "menu");

@@ -23,7 +23,7 @@ build/sim: sim.c sim.h $(DEP)
 	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=16 sim.c ui.c tester.c -lm -o $@
 # the trials for RAM in the same model: small buffer, thin strips
 CAP1 = 1180
-CAP2 = 2000
+CAP2 = 1790
 CAP4 = 640
 build/sim%: sim.c sim.h $(DEP)
 	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -Wno-unused -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=8 -DHSHIFT=3 -DPART=$* -DSIMCAP=$(CAP$*) sim.c ui.c tester.c -lm -o $@

@@ -22,6 +22,9 @@
 #define HAS_TESTER (PART >> 1 & 1)
 #define HAS_SLOW   (PART >> 2 & 1)
 #define FULL       (PART == 7)
+#if defined FLASH || PART == 2                 /* sets up clock, pins and display by itself and greets the MM32: works after a reset too */
+#define COLD
+#endif
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32;
 #ifndef SIM
 #define R(a) (*(volatile u32 *)(a))
@@ -72,6 +75,8 @@ static u32 clock_init(void)
 {
 #ifdef FLASH
     R(FLASHR) = (R(FLASHR) & ~7u) | 0x12;                             /* two wait states, prefetch */
+#endif
+#ifdef COLD
     R(RCC) |= 1u << 16; if (!wait_is(RCC, 1u << 17, 1u << 17)) return 0;
 #endif
     R(RCC + 4) = (R(RCC + 4) & ~3u) | 1; if (!wait_is(RCC + 4, 0xC, 4)) return 0;      /* run from the crystal meanwhile */
@@ -98,12 +103,12 @@ void lcd_fill(unsigned c, unsigned n) { while (n--) wr(c); }
 static void lcd_start(void)
 {
     R(GPIOC + 0x10) = 1u << 14 | 1u << 15 | 1u << 13; R(GPIOA + 0x10) = 1u << 31;
-#ifdef FLASH
+#ifdef COLD
     R(GPIOA + 0x10) = 1u << 24; delay_us(20); R(GPIOA + 0x10) = 1u << 8; delay_us(120000);           /* reset pulse on PA8 */
     cmd(0x11); delay_us(120000); cmd(0x20); cmd(0x13);
 #endif
     cmd(0x36); wr(0xA0); cmd(0x3A); wr(0x55);
-#ifdef FLASH
+#ifdef COLD
     lcd_window(0, 0, W - 1, HT - 1); lcd_fill(0, W * HT); cmd(0x29);
 #endif
 }
@@ -112,9 +117,9 @@ static void lcd_start(void)
 static u8 sent_range = 255, sent_ac = 255, sent_khz = 255, sent_duty = 255;
 static void uart_put(u32 c) { u32 t = CYC; while (!(R(UART1) & 0x80) && CYC - t < 5000 * MHZ) usb_poll(); R(UART1 + 4) = c; }
 static void mm32(u32 c, u32 v) { for (int i = 0; i < 5; i++) { uart_put(c + 15); uart_put(v + 15); uart_put(c + v + 15); uart_put(0x38); } S.cmds++; }
-static void mm32_all(void)                /* as at power-on */
+static void mm32_all(void)                /* as at power-on: ten times like the vendor firmware, the MM32 waits for it and takes the second one */
 {
-    uart_put(gen.khz + 15); uart_put(gen.duty + 15); uart_put(u.vd + 15); uart_put(u.ac + 15); uart_put(gen.khz + gen.duty + u.vd + u.ac + 15); uart_put(0x38);
+    for (int i = 0; i < 10; i++) { uart_put(gen.khz + 15); uart_put(gen.duty + 15); uart_put(u.vd + 15); uart_put(u.ac + 15); uart_put(gen.khz + gen.duty + u.vd + u.ac + 15); uart_put(0x38); }
     sent_range = u.vd; sent_ac = u.ac; sent_khz = gen.khz; sent_duty = gen.duty; S.cmds++;
 }
 /* sends what has changed; 1 = the input is settling, samples taken before are worth nothing */
@@ -317,7 +322,7 @@ static int keys_poll(void)
 
 /* ---------- modes ---------- */
 #if HAS_TESTER
-static u32 page_at, page_len, page_t, page_seq, page_code, spi_on; static u8 *const page_buf = (u8 *)_cap;
+static u32 enter_t, page_at, page_len, page_t, page_seq, page_code, spi_on; static u8 *const page_buf = (u8 *)_cap;
 #define PAGE_MAX ((u32)((u8 *)_cap_end - page_buf))
 static void spi_arm(void)                 /* SPI1 slave, receive only, mode 0, 8 bits, chip select on PA4; DMA channel 2 into page_buf */
 {
@@ -340,6 +345,7 @@ static int page_poll(void)
 }
 static void tester_loop(void)
 {
+    S.n = (CYC - enter_t) / (MHZ * 1000);                             /* ms in the tester, for a look from outside */
     if (!page_poll()) return;
     int r = tester_page(page_code, page_buf + 3, page_len - 3), v = tester_battery(page_buf + 3, page_len - 3);
     if (r < 0) S.page_err++;
@@ -356,7 +362,7 @@ static void enter(int to)
     disarm(); roll_stop();
 #if HAS_TESTER
     if (mode == M_TESTER && to != M_TESTER) { spi_stop(); mm32(6, 1); mode_line(0); wait_ms(20); key_held = key_new = 7; }
-    if (to == M_TESTER) { mm32(6, 0); wait_ms(10); tester_reset(); mode_line(1); wait_ms(100); spi_arm(); page_at = 0; }      /* the MM32 turns the key lines into SPI meanwhile; first page after 0.2 s */
+    if (to == M_TESTER) { mm32(6, 0); wait_ms(10); tester_reset(); mode_line(1); enter_t = CYC; wait_ms(100); spi_arm(); page_at = 0; }      /* the MM32 turns the key lines into SPI meanwhile; first page after 0.2 s */
 #endif
     if (to == M_SCOPE && mode == M_MENU) mm32(6, 1);
     if (to != M_SCOPE && to != M_GEN) save();
@@ -578,14 +584,14 @@ static int sim_running(void);
 static void run(void)
 {
     R(0xE000EDFC) |= 1u << 24; CYC = 0; R(0xE0001000) |= 1;
-#ifdef FLASH
+#ifdef COLD
     R(RCC + 0x14) |= 1;
 #endif
     attach(0);
     if (clock_init()) S.mhz = MHZ;                                    /* stays 0 if the clock did not take: no USB then */
     S.magic = 0x43483330 + PART;
     R(RCC + 0x14) |= 1; R(RCC + 0x18) |= 1u << 14 | 1u << 12 | 1u << 9 | 7u << 2 | 1; R(RCC + 0x1C) |= 1u << 23 | 1u << 1;
-#ifdef FLASH                              /* SWD stays, JTAG goes: PA15 is the chip select of the display, PB3 and PB4 are data lines */
+#ifdef COLD                              /* SWD stays, JTAG goes: PA15 is the chip select of the display, PB3 and PB4 are data lines */
     R(0x40010004) = (R(0x40010004) & ~(7u << 24)) | 2u << 24;
     R(GPIOC + 0x10) = 7u << 13; for (u32 i = 13; i < 16; i++) pin(GPIOC, i, OUT50);
     R(GPIOB) = 0x33333333; R(GPIOB + 4) = 0x33333333;
@@ -597,10 +603,10 @@ static void run(void)
     if (S.mhz) attach(1);
     ui_defaults(&u); gen.khz = 1; gen.duty = 50; for (int i = 0; i < 10; i++) zero[i] = ZERO;
     g.zero = ZERO; g.gain = GAIN; m.trig = -1; load(); lcd_start();
-#ifdef FLASH
+#ifdef COLD
     wait_ms(200);                                                     /* the MM32 starts more slowly; the vendor firmware waits 0.4 s in all */
 #endif
-#ifdef FLASH
+#ifdef COLD
     mm32_all();
 #else
     (void)mm32_all;                                                   /* the MM32 is long awake: single commands, from mm32_update() */

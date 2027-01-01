@@ -64,13 +64,19 @@ static void shot(const char *dir, const char *name)
 }
 
 /* ---------- MM32: takes the commands, gives the key codes, sends the tester pages ---------- */
+#ifdef COLD
+static int awake;                         /* after a reset the MM32 does nothing, not even keys, until it has the settings twice in a row (seen on the device) */
+#else
+static int awake = 2;
+#endif
 static u8 ulog[4096]; static u32 ulogn; static uint64_t uart_free; static int key_down; static uint64_t key_until;
 static void mm32_take(u8 b)
 {
     static u8 w[6]; static int n; if (ulogn < sizeof ulog) ulog[ulogn++] = b;
     if (n < 6) w[n++] = b; else { memmove(w, w + 1, 5); w[5] = b; }
     if (b != 0x38) return;
-    if (n == 6 && (u8)(w[0] + w[1] + w[2] + w[3] - 45) == w[4] && w[2] - 15 < 10 && w[3] - 15 < 2) { f_khz = w[0] - 15; f_duty = w[1] - 15; f_range = w[2] - 15; f_ac = w[3] - 15; }
+    if (n == 6 && (u8)(w[0] + w[1] + w[2] + w[3] - 45) == w[4] && w[2] - 15 < 10 && w[3] - 15 < 2) { if (awake < 2 && ++awake < 2) { n = 0; return; } f_khz = w[0] - 15; f_duty = w[1] - 15; f_range = w[2] - 15; f_ac = w[3] - 15; }
+    else if (awake < 2) awake = 0;
     else if (n >= 4) {
         u8 *q = w + n - 4; int c = q[0] - 15, v = q[1] - 15;
         if ((u8)(q[0] + q[1] - 15) != q[2]) SIM_CHECK(0, "bad command %02x %02x %02x", q[0], q[1], q[2]);
@@ -136,7 +142,7 @@ static volatile u32 *reg(u32 a)
     case 0xE0001004: *p = (u32)(now - cyc0); break;
     case 0x40021000: *p = (*p & ~(1u << 25 | 1u << 17)) | (*p >> 24 & 1) << 25 | (*p >> 16 & 1) << 17; break;
     case 0x40021004: *p = (*p & ~12u) | (*p & 3) << 2; break;
-    case 0x40010808: { u32 c = now < key_until ? key_down : 0; *p = (c >> 2 & 1) << 5 | (c >> 1 & 1) << 7 | (c & 1) << 4; if (tester_line()) *p = 0x10; break; }
+    case 0x40010808: { u32 c = awake < 2 ? 7 : now < key_until ? key_down : 0; *p = (c >> 2 & 1) << 5 | (c >> 1 & 1) << 7 | (c & 1) << 4; if (tester_line()) *p = 0x10; break; }
     case 0x40013800: *p = uart_free > now + 75000 ? 0 : 0xC0; break;
     case 0x40013804: *p = 0xFFFFFFFF; break;
     case 0x40022000 + 0x0C: *p = 0; break;

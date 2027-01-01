@@ -2,7 +2,8 @@
 """Run the trial scope program in the RAM of the original CH32F103C8T6 of the DSO-TC2, over ST-Link.
 
 The flash is never written and the read protection is not touched. Switching the device off brings the vendor firmware back.
-Start the device in oscilloscope mode first: the program takes over the clock, the pins and the display as they are.
+Programs 1 and 4 need the device in oscilloscope mode: they take over the clock, the pins and the display as they are.
+Program 2 sets up everything by itself: start it from the menu of the vendor firmware, or after a reset of the CH32.
 
   ch32.py check        read only: is it the CH32, are the pins and the clock as expected
   ch32.py run 1|2|4    load build/ramN.bin and start it: 1 scope with ranges and autoset, 2 menu and tester, 4 trigger modes and roll
@@ -32,7 +33,7 @@ class Chip:
         assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0], hex(a)
         self.t.write_memory_block32(a, words)
 
-    def check(self):
+    def check(self, cold=False):
         r, bad = self.r, []
         if r(0xE0042000) & 0xFFF != 0x410 or r(0xE000ED00) >> 4 & 0xFFF != 0xC23: return ["this is not the CH32"]
         out = lambda v: v & 3 and not v & 12                        # push-pull output
@@ -42,13 +43,16 @@ class Chip:
         cfg = r(RCC + 4)
         if cfg >> 2 & 3 != 2 or not cfg >> 16 & 1: bad.append(f"clock settings {cfg:08x}")
         if ~r(RCC + 0x18) & 0x21C or ~r(RCC + 0x14) & 1: bad.append("ADC, DMA or ports without a clock: is it in oscilloscope mode?")
+        if cold: bad = []                                           # the program sets up clock and pins by itself
         print(f"core {r(0xE000EDF0):08x}, clock {cfg:08x} = {8 * ((cfg >> 18 & 15) + 2)} MHz, ADC clock / {2 * ((cfg >> 14 & 3) + 1)}, key lines {r(A + 8) >> 4 & 15:04b}")
         return bad
 
     def state(self):
         for part in PARTS:
             d = dict(zip(NAMES, self.t.read_memory_block32(symbols(part)["S"], len(NAMES))))
-            if d["magic"] == MAGIC + part: return d | {"magic": f"part {part}"}
+            if d["magic"] != MAGIC + part: continue                 # or left over from the program before: compare the code too
+            b = (HERE / f"build/ram{part}.bin").read_bytes()[:1024]
+            if struct.pack("<256I", *self.t.read_memory_block32(RAM, 256)) == b: return d | {"magic": f"part {part}"}
 
     def run(self, image):
         t = self.t; t.halt()
@@ -86,7 +90,7 @@ def main(what, part=None):
     from pyocd.core.helpers import ConnectHelper
     with ConnectHelper.session_with_chosen_probe(blocking=False, target_override="cortex_m", connect_mode="attach",
                                                  resume_on_disconnect=False, options={"frequency": 1000000}) as s:
-        c = Chip(s.target); bad = c.check()
+        c = Chip(s.target); bad = c.check(what == "state" or part == "2")
         if bad: sys.exit("refused: " + ", ".join(bad))
         if what == "check": return print("pins and clock are fine;", "our program is running" if c.state() else "vendor firmware")
         if what == "run": c.run(b); time.sleep(.5)
@@ -115,6 +119,7 @@ def selftest():
     assert struct.pack("<4I", *f.read_memory_block32(RAM, 4)) == b[:16]
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
         assert Chip(Fake(m=m)).check(), m                           # wrong chip, wrong pins, no clock: refused
+        assert bool(Chip(Fake(m=m)).check(True)) == (min(m) > 0xE0000000), m                     # only the wrong chip matters to program 2
     for stuck in (DMA + 8, RAM):
         f = Fake(stuck=stuck, m={RAM: 5})
         try: Chip(f).run(b); raise AssertionError("started")
