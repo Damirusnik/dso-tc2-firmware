@@ -102,8 +102,13 @@ const struct ui_place place[ITEMS] = {
     [T_TIME] = { 42, UPPER, 64 }, [T_MODE] = { 108, UPPER, 40 }, [T_EDGE] = { 148, UPPER, 18 }, [T_LEVEL] = { 166, UPPER, 72 }, [T_VOLT] = { 1, LOWER, 62 }, [T_POS] = { 66, LOWER, 76 }, [T_COUP] = { 146, LOWER, 24 }, [T_PROBE] = { 174, LOWER, 32 },
 #endif
 };
-/* the arrow keys do nothing here: stopped, the samples belong to their range; the roll has no trigger */
-static int fixed(const struct ui *u, int id) { return ui_rolls(u) ? id == T_MODE || id == T_EDGE || id == T_LEVEL : !u->run && (id == T_VOLT || id == T_COUP || (id == T_TIME && u->held)); }
+/* the arrow keys do nothing here: stopped, the samples belong to their range; the roll has no trigger; some trials in RAM have no trigger modes */
+#if defined PART && !(PART & 4)
+#define ONLY_AUTO 1
+#else
+#define ONLY_AUTO 0
+#endif
+static int fixed(const struct ui *u, int id) { return ONLY_AUTO && id == T_MODE ? 1 : ui_rolls(u) ? id == T_MODE || id == T_EDGE || id == T_LEVEL : !u->run && (id == T_VOLT || id == T_COUP || (id == T_TIME && u->held)); }
 static void item(const struct ui *u, int id, const char *s, int c)
 {
     int x = place[id].x, y = place[id].y, sel = u->sel == id, off = fixed(u, id);
@@ -146,7 +151,7 @@ void ui_adjust(struct ui *u, int up)
     case T_COUP: if (u->run) u->ac = !u->ac; break;
     case T_PROBE: u->x10 = !u->x10; break;
     case T_EDGE: u->fall = !u->fall; break;
-    case T_MODE: u->mode = (u->mode + MODES + up) % MODES; u->run = 1; break;
+    case T_MODE: if (ONLY_AUTO) break; u->mode = (u->mode + MODES + up) % MODES; u->run = 1; break;
     }
 }
 void ui_ok(struct ui *u, int held)
