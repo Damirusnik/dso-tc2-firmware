@@ -67,7 +67,8 @@ class Chip:
         for _ in range(3):
             for o in range(0, len(w), 256): self.w(RAM + 4 * o, w[o:o + 256])
             time.sleep(.02)
-            if list(t.read_memory_block32(RAM, len(w))) == w: break
+            got = t.read_memory_block32(RAM, len(w))
+            if all(g == v or self.r(RAM + 4 * i) == v for i, (g, v) in enumerate(zip(got, w))): break            # a word that differs is read once more: long wires garble one now and then
         else: sys.exit("the program in RAM differs from the file, not started")
         for _ in range(3):                                          # an interrupt that the core had already accepted comes before our first instruction, and the core locks up; seen once
             for q in NO_IRQ + [FORGET]: self.w(*q)
