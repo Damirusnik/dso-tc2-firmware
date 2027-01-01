@@ -13,7 +13,7 @@ enum { W = 320, HT = 240 };
 enum { LINE, PANEL, BIG, LAYOUTS };                /* where the readings go: one line, a panel on the right, large on top */
 /* what UP and DOWN change, OK takes the next one: in the order of their places in the two bars */
 #ifndef BARS
-#define BARS 3
+#define BARS 4
 #endif
 #if BARS == 1                                      /* all but the time in the lower bar */
 enum { T_TIME, T_VOLT, T_POS, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };
@@ -36,7 +36,7 @@ struct ui {
 };
 struct ui_place { short x, y, w; }; extern const struct ui_place place[ITEMS];            /* where an item stands in the bars */
 struct sig { const uint16_t *s; uint32_t n, rate; int zero, gain; };                  /* 12-bit samples, samples per second */
-struct meas { uint32_t freq_hz, duty; int lo, hi, mean, rms, level, trig; };          /* codes above 0 V (mean, rms: x 16), duty in %, sample of the trigger or -1 */
+struct meas { uint32_t freq_hz, duty; int lo, hi, mean, rms, level, trig, fast; };    /* codes above 0 V (mean, rms: x 16), duty in %, sample of the trigger or -1, 1 = the signal is too fast for this time/div */
 extern uint8_t fb[W * STRIP / 2];                  /* left dot of each pair in the high half */
 extern int ui_top;                                 /* first row of the strip that the draw functions make */
 extern const uint16_t palette[16];                 /* RGB565 */

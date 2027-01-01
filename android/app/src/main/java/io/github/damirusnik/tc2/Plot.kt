@@ -125,7 +125,7 @@ class PlotView(c: Context) : View(c) {
             c.drawPath(path, p)
         }
         if (!i.roll) for (k in 0..10 step 2) text(c, if (k == 5) "0" else unit((k - 5) * tdiv, "с"), (l + k * sx).coerceAtMost(width - 26 * dp), t + h + 14 * dp, DIM, 10f, Paint.Align.CENTER)
-        numbers(c, num); if (i.waiting) text(c, "ждёт запуска", l + w - 6 * dp, t + 16 * dp, TRIG, 12f, Paint.Align.RIGHT)
+        numbers(c, num); if (i.waiting || i.fast) text(c, if (i.waiting) "ждёт запуска" else "мало точек: нужна развёртка быстрее", l + w - 6 * dp, t + 16 * dp, TRIG, 12f, Paint.Align.RIGHT)
         finger(c) { x, q -> unit((x - l - w / 2) / sx * tdiv, "с") + "  " + unit(mid + (cy - q) / sy * i.voltDiv, "В") }
     }
     private fun lines(c: Canvas, cap: Capture) {

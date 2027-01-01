@@ -36,7 +36,7 @@ class Sim:
 def window():
     import tkinter as tk
     from PIL import ImageTk
-    root = tk.Tk(); root.title("DSO-TC2: макет экрана"); root.configure(bg="#c9a400"); way = tk.IntVar(value=3); st = {"sim": None, "stamp": 0, "im": None}; files = [f for f in os.listdir(".") if re.fullmatch(r"(ui|main|sim|tester|scpi)\.[ch]|font\.py", f)]
+    root = tk.Tk(); root.title("DSO-TC2: макет экрана"); root.configure(bg="#c9a400"); way = tk.IntVar(value=4); st = {"sim": None, "stamp": 0, "im": None}; files = [f for f in os.listdir(".") if re.fullmatch(r"(ui|main|sim|tester|scpi)\.[ch]|font\.py", f)]
     lab = tk.Label(root, bd=6, bg="#101010"); lab.grid(row=0, column=0, rowspan=2, padx=12, pady=12); side = tk.Frame(root, bg="#c9a400"); side.grid(row=0, column=1, sticky="n", pady=12, padx=(0, 12)); note = tk.Label(root, bg="#c9a400", anchor="w", justify="left", wraplength=330); note.grid(row=1, column=1, sticky="sw", pady=12)
     def start():
         st["stamp"] = max(os.path.getmtime(f) for f in files); ok, err = make(way.get()); note.config(text="" if ok else "Не собралось:\n" + err)

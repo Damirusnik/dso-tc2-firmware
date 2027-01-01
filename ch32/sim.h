@@ -78,14 +78,20 @@ static void mm32_take(u8 b)
     static char text[8]; memmove(text, text + 1, 7); text[7] = b;
     if (!memcmp(text + 4, "ok\r\n", 4)) ok_line = 1;
     if (!memcmp(text + 2, "test\r\n", 6)) test_line = 1;
-    if (b != 0x38) return;
-    if (n == 6 && (u8)(w[0] + w[1] + w[2] + w[3] - 45) == w[4] && w[2] - 15 < 10 && w[3] - 15 < 2) { if (awake < 2 && ++awake < 2) { n = 0; return; } f_khz = w[0] - 15; f_duty = w[1] - 15; f_range = w[2] - 15; f_ac = w[3] - 15; }
-    else if (awake < 2) awake = 0;
-    else if (n >= 4) {
-        u8 *q = w + n - 4; int c = q[0] - 15, v = q[1] - 15;
-        if ((u8)(q[0] + q[1] - 15) != q[2]) SIM_CHECK(0, "bad command %02x %02x %02x", q[0], q[1], q[2]);
-        else if (c == 1) f_khz = v; else if (c == 2) f_duty = v; else if (c == 3) { if (v < 10) f_range = v; } else if (c == 4) f_ac = v; else if (c == 6) f_mode = v; else if (c == 7) f_menu = v; else SIM_CHECK(0, "command %d", c);
+    /* commands: one look in every 20 bytes, at the last one in them; not if more than one has the end mark inside (found on the device 01.01.2027) */
+    static u8 ring[20]; static int count; memmove(ring, ring + 1, 19); ring[19] = b;
+    if (awake >= 2 && ++count >= 20) {
+        int ends = 0, e = 19; count = 0; for (int i = 0; i < 20; i++) ends += ring[i] == 0x38;
+        while (e > 3 && ring[e] != 0x38) e--;
+        u8 *q = ring + e - 3; int c = q[0] - 15, v = q[1] - 15;
+        if (ends <= 6 && e > 3) {
+            if ((u8)(q[0] + q[1] - 15) != q[2]) SIM_CHECK(0, "bad command %02x %02x %02x", q[0], q[1], q[2]);
+            else if (c == 1) f_khz = v; else if (c == 2) f_duty = v; else if (c == 3) { if (v < 10) f_range = v; } else if (c == 4) f_ac = v; else if (c == 6) f_mode = v; else if (c == 7) f_menu = v; else SIM_CHECK(0, "command %d", c);
+        }
     }
+    if (b != 0x38) return;
+    if (n == 6 && (u8)(w[0] + w[1] + w[2] + w[3] - 45) == w[4] && w[2] - 15 < 10 && w[3] - 15 < 2) { if (awake < 2 && ++awake < 2) { n = 0; return; } f_khz = w[0] - 15; f_duty = w[1] - 15; f_range = w[2] - 15; f_ac = w[3] - 15; count = 0; }
+    else if (awake < 2) awake = 0;
     n = 0;
 }
 static u8 spi[20000]; static u32 spin, spik; static uint64_t spi_t0, tester_t; static int tester_step, spi_lost; static const char *result = "parts/002.bin";

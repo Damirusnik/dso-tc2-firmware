@@ -124,11 +124,20 @@ static void lcd_start(void)
 /* ---------- commands to the MM32: each byte + 0x0F, sum, 0x38, five times; it never answers ---------- */
 static u8 sent_range = 255, sent_ac = 255, sent_khz = 255, sent_duty = 255;
 static void uart_put(u32 c) { u32 t = CYC; while (!(R(UART1) & 0x80) && CYC - t < 5000 * MHZ) usb_poll(); R(UART1 + 4) = c; }
-static void mm32(u32 c, u32 v) { for (int i = 0; i < 5; i++) { uart_put(c + 15); uart_put(v + 15); uart_put(c + v + 15); uart_put(0x38); } S.cmds++; }
+/* The MM32 looks at one command in every 20 bytes, which one depends on all the bytes since power-on, and fails if more than one of them has the end mark
+   0x38 inside: 40 and 41 kHz, 39 and 41 % never arrive the usual way. Such a one goes among four that repeat the range, in each of the five places once */
+static int keys_poll(void);
+static void mm32(u32 c, u32 v)
+{
+    int odd = v + 15 == 0x38 || c + v + 15 == 0x38;
+    for (int i = 0; i < (odd ? 25 : 5); i++) { int a = odd && i % 5 != i / 5; u32 k = a ? 3 : c, w = a ? sent_range : v; uart_put(k + 15); uart_put(w + 15); uart_put(k + w + 15); uart_put(0x38); keys_poll(); }
+    S.cmds++;
+}
 static void mm32_all(void)                /* as at power-on: ten times like the vendor firmware, the MM32 waits for it and takes the second one */
 {
-    for (int i = 0; i < 10; i++) { uart_put(gen.khz + 15); uart_put(gen.duty + 15); uart_put(u.vd + 15); uart_put(u.ac + 15); uart_put(gen.khz + gen.duty + u.vd + u.ac + 15); uart_put(0x38); }
-    sent_range = u.vd; sent_ac = u.ac; sent_khz = gen.khz; sent_duty = gen.duty; S.cmds++;
+    u32 k = gen.khz, d = gen.duty; if (k == 41 || d == 41 || k + d + u.vd + u.ac == 41) k = 1, d = 50;      /* the end mark inside: these two follow as commands */
+    for (int i = 0; i < 10; i++) { uart_put(k + 15); uart_put(d + 15); uart_put(u.vd + 15); uart_put(u.ac + 15); uart_put(k + d + u.vd + u.ac + 15); uart_put(0x38); }
+    sent_range = u.vd; sent_ac = u.ac; sent_khz = k; sent_duty = d; S.cmds++;
 }
 /* sends what has changed; 1 = the input is settling, samples taken before are worth nothing */
 static int mm32_update(void)
@@ -214,7 +223,6 @@ static u32 pick(u32 *ticks)
     *ticks = (u32)((uint64_t)us * MHZ / NCAP); return 6;
 }
 static void ready(void) { u.held = 0; g.s = _cap; g.n = NCAP; g.rate = adc_rate; g.zero = zero[u.vd]; g.gain = GAIN; }
-static int keys_poll(void);
 static __attribute__((unused)) void capture(void)                 /* as it comes; 0 samples if a key or a command broke a long one off */
 {
     u32 ticks, code = pick(&ticks), t0 = CYC, limit; adc_start(NCAP, code, ticks, 0, 0);
@@ -225,6 +233,15 @@ static __attribute__((unused)) void capture(void)                 /* as it comes
     }
     if (R(DMA) & 8) S.err |= 2;
     adc_stop(); if (!(S.err & 1)) ready();
+}
+/* a fast capture before a slow one: a signal with fewer than four samples per period would show a wrong low frequency */
+#define HAS_LOOK (PART != 16)
+static __attribute__((unused)) void look(struct meas *q)
+{
+    u32 ticks, code = pick(&ticks), t0 = CYC; *q = (struct meas){ 0 }; if (!ticks && code < 7) return;
+    adc_start(NCAP < 1000 ? NCAP : 1000, 4, 0, 0, 0); while (R(DMA + 0x0C) && CYC - t0 < 9000 * MHZ) usb_poll();
+    adc_stop(); ready(); if (g.n > 1000) g.n = 1000;
+    measure(&u, &g, q);
 }
 #if HAS_SLOW
 static void rotate(u16 *b, u32 n, u32 k)  /* element k becomes the first */
@@ -440,7 +457,7 @@ static void press(int k) { (void)k; }
 struct hdr { char magic[4]; u32 n, cycles, err, samp, ch, core_khz; s32 ppm; };        /* "N32" is the name of the protocol, not of the chip */
 struct info {                             /* answer to d, little endian */
     u32 mode, tb_us, mv_div, rate, freq_hz, duty, n; s32 zero, gain, level, pos, lo, hi, mean, rms, trig;
-    u8 run, tb, vd, sel, ac, x10, fall, tmode, waiting, level_auto, roll, mid; u16 bat_mv, head; u8 khz, duty_out, held, spare; u32 seq, page;      /* mid: row of the middle line; head: column that comes next; held: the numbers belong to the last event, its samples are gone (n = 0) */
+    u8 run, tb, vd, sel, ac, x10, fall, tmode, waiting, level_auto, roll, mid; u16 bat_mv, head; u8 khz, duty_out, held, fast; u32 seq, page;      /* mid: row of the middle line; head: column that comes next; held: the numbers belong to the last event, its samples are gone (n = 0) */
 };
 static char out[PART == 7 ? 240 : PART == 16 ? 80 : 56]; static u32 outn, cap_seq;
 static void putn(const char *name, u32 v)
@@ -496,7 +513,7 @@ static void data(void)
 {
     const u8 *lo = 0, *hi = 0; int w = 0, mid = 0, head = HAS_SCOPE ? ui_roll_rows(&lo, &hi, &w, &mid) : 0, rolls = HAS_SCOPE && ui_rolls(&u);
     struct info f = { mode, ui_tb_us(&u), ui_mv_div(&u), g.rate, m.freq_hz, m.duty, rolls ? (u32)w : u.held ? 0 : g.n, zero[u.vd], GAIN, m.level, u.pos, m.lo, m.hi, m.mean, m.rms, m.trig,
-        u.run, u.tb, u.vd, u.sel, u.ac, u.x10, u.fall, u.mode, u.waiting, u.level_auto, rolls, mid, bat_mv, head, gen.khz, gen.duty, u.held && g.n && !rolls, 0, cap_seq, 0 };
+        u.run, u.tb, u.vd, u.sel, u.ac, u.x10, u.fall, u.mode, u.waiting, u.level_auto, rolls, mid, bat_mv, head, gen.khz, gen.duty, u.held && g.n && !rolls, m.fast, cap_seq, 0 };
     asked_t = CYC; sent_seq = cap_seq;
     header('d', sizeof f / 2 + f.n, S.frame_us, S.err, S.code, 2); send_part(&f, sizeof f, 0);
     if (rolls) { send_part(lo, w, 0); send(hi, w); } else send(_cap, f.n * 2);
@@ -611,8 +628,15 @@ static void scope_loop(void)
     if (!u.level_auto) m.level = u.level; else if (u.waiting) m.level = (m.hi + m.lo) / 2;      /* back to auto while waiting: the old level may be out of reach */
     if (!u.run) return;
     if (!HAS_SLOW || u.mode == AUTO || auto_step >= 0) {
+#if HAS_LOOK
+        struct meas q = { 0 }; if (auto_step < 0) look(&q);
+#endif
         capture(); if (!g.n) return;
-        measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0;
+        measure(&u, &g, &m);
+#if HAS_LOOK
+        if (q.freq_hz > g.rate / 4) { m.freq_hz = q.freq_hz; m.duty = q.duty; m.fast = 1; }
+#endif
+        cap_seq++; redraw = 1; u.waiting = 0;
 #if HAS_SLOW
         event_t = CYC;
 #endif

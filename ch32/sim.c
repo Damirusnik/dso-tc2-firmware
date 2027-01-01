@@ -42,7 +42,7 @@ static void scpi_test(void)
 }
 #endif
 /* OK until this item is chosen */
-static void choose(int item) { for (int k = 0; k < ITEMS && u.sel != item; k++) { KEY(OK_, 150); WAIT(50); } }
+static void choose(int item) { for (int k = 0; k < 2 * ITEMS && u.sel != item; k++) { KEY(OK_, BARS == 4 && k == ITEMS ? 1000 : 150); WAIT(50); } }
 static void script(void)
 {
     static int i; static u32 n, f; static const struct hdr *h; static const struct info *q;
@@ -107,6 +107,10 @@ static void script(void)
     sg.pp = 40000; sg.hz = .2; sg.off = 30000; ask("z"); WAIT(2500); h = answer('z'); SIM_CHECK(h->err == 1 && abs(zero[0] - ZERO - zero_err[0]) <= 1, "calibration with a signal must be refused");
     /* generator into the input */
     sg.kind = 3; u.vd = 7; u.tb = 4; ask("g 8 30"); WAIT(400); answer('g'); SIM_CHECK(f_khz == 8 && f_duty == 30 && near2(m.freq_hz, 8000, .01) && abs((int)m.duty - 30) < 2 && near2(mv((m.hi - m.lo) * 16), 5000, .03) && logged("10 17 18 38") && logged("11 2D 2F 38"), "generator: %d kHz %d %%, %u Hz", f_khz, f_duty, m.freq_hz);
+    /* every setting arrives, also the ones with the end mark of a command inside */
+    for (i = 36; i < 45; i++) { static char c[16]; sprintf(c, "g %d %d", i, 80 - i); ask(c); WAIT(300); SIM_CHECK(f_khz == (int)i && f_duty == 80 - (int)i, "generator %d kHz %d %%: %d %d", i, 80 - i, f_khz, f_duty); }
+    /* slow time/div: the true frequency and a remark, not the wrong low one */
+    for (i = 0; i < 5; i++) { static const int a[5][2] = { { 5, 80 }, { 7, 80 }, { 8, 40 }, { 11, 77 }, { 5, 1 } }; static char c[16]; u.tb = a[i][0]; sprintf(c, "g %d 50", a[i][1]); ask(c); WAIT(900); SIM_CHECK(near2(m.freq_hz, a[i][1] * 1000, .01) && m.fast == (a[i][1] * 4000u > g.rate), "%d kHz at %u us/div: %u Hz, fast %d", a[i][1], ui_tb_us(&u), m.freq_hz, m.fast); }
 #endif
 #if HAS_SLOW
     /* NORMAL: one pulse a second is caught, in the middle; SINGLE stops after it */

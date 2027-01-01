@@ -80,7 +80,7 @@ def scope(i, raw, cursor=None):
     texts = [] if i["roll"] else [unit((k - 5) * tdiv, "с") if k != 5 else "0" for k in range(11)]; step = 2 if texts and max(d.textlength(t, F) for t in texts) > px * .95 else 1
     for k, t in enumerate(texts):
         if (k - 5) % step == 0: d.text((LEFT + k * px, H - BOTTOM + z(6)), t, DIM, F, anchor="ma")
-    state, colour = ("СТОП", "#ff5050") if not i["run"] else ("ЖДУ ЗАПУСКА", TRIG) if i["waiting"] else ("", INK); d.text((LEFT + z(8), TOP + z(6)), state, colour, FB)
+    state, colour = ("СТОП", "#ff5050") if not i["run"] else ("ЖДУ ЗАПУСКА", TRIG) if i["waiting"] else ("МАЛО ТОЧЕК: нужна развёртка быстрее", TRIG) if i["fast"] else ("", INK); d.text((LEFT + z(8), TOP + z(6)), state, colour, FB)
     header(d, numbers(i, v))
     if cursor and LEFT <= cursor[0] <= LEFT + pw and TOP <= cursor[1] <= TOP + ph:
         x, q = cursor; d.line((x, TOP, x, TOP + ph), AXIS); d.line((LEFT, q, LEFT + pw, q), AXIS)
@@ -209,13 +209,22 @@ def window():
         for w in (f, e): w.bind("<Button-4>", lambda _: go(1)); w.bind("<Button-5>", lambda _: go(-1)); w.bind("<MouseWheel>", lambda q: go(1 if q.delta > 0 else -1))
         e.bind("<Return>", lambda _: root.focus_set()); B[name] = e; return v
     def title(t): ttk.Label(side, text=t, font=("DejaVu Sans", 11, "bold")).grid(row=row[0], column=0, sticky="w", pady=(14, 2)); row[0] += 1
-    title("Генератор (меандр)"); khz = field("khz", "Частота, кГц", "1", list(range(1, 81))); duty = field("duty", "Заполнение, %", "50", list(range(0, 101, 5)))
-    def gen_set():
+    title("Генератор (меандр 5 В)"); khz = field("khz", "Частота, кГц", "1", list(range(1, 81))); duty = field("duty", "Заполнение, %", "50", list(range(0, 101, 5)))
+    gen = {"device": None, "t": 0, "job": None}                         # what the device has; last change by the user; the change that waits to be sent
+    def gen_send():
+        gen["job"] = None
         try: a, b = int(khz.get()), int(duty.get())
         except ValueError: return say("Генератор: нужны целые числа")
-        if 1 <= a <= 80 and 0 <= b <= 100: link.call(lambda s: pc.block(s, f"g {a} {b}", b"g")); say(f"Генератор: {a} кГц, {b} %")
-        else: say("Генератор: от 1 до 80 кГц, от 0 до 100 %")
-    line_(("gen", "Включить", gen_set))
+        if not (1 <= a <= 80 and 0 <= b <= 100): return say("Генератор: от 1 до 80 кГц, от 0 до 100 %")
+        if (a, b) != gen["device"]: link.call(lambda s: link.got.put(("gen", *pc.block(s, f"g {a} {b}", b"g")[0][4:6])))
+    def gen_changed(*_):                                                # every change goes to the device by itself, a moment after the last key or click
+        gen["t"] = time.time()
+        if gen["job"]: root.after_cancel(gen["job"])
+        gen["job"] = root.after(250, gen_send)
+    def gen_shown(a, b):                                                # the numbers follow the device, but not while the user changes them
+        if (a, b) == gen["device"] or not a or gen["job"] or time.time() - gen["t"] < 1: return
+        gen["device"] = a, b; khz.set(str(a)); duty.set(str(b)); root.after_cancel(gen["job"]); gen["job"] = None; gen["t"] = 0
+    for v in (khz, duty): v.trace_add("write", gen_changed)
     title("Запись без пропусков"); sec = field("sec", "Длительность, с", "10", [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600]); rate = field("rate", "Отсчётов, тыс./с", "142", sorted({int(r[0] / 1000) for r in pc.RATES if 36e3 < r[0] < 540e3}))
     def name(ext): os.makedirs(out, exist_ok=True); return f"{out}/{time.strftime('%Y%m%d-%H%M%S')}.{ext}"
     def record():
@@ -253,7 +262,7 @@ def window():
             while True:
                 k, *a = link.got.get_nowait()
                 if k == "data":
-                    i = a[0]; new = True; st["data"] = kept(st["data"], *a); st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с") + "/дел"); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В") + "/дел")
+                    i = a[0]; gen_shown(i["khz"], i["duty_out"]); new = True; st["data"] = kept(st["data"], *a); st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с") + "/дел"); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В") + "/дел")
                     B["ac"].config(text="AC" if i["ac"] else "DC"); B["x10"].config(text="X10" if i["x10"] else "X1"); B["mode"].config(text=MODE[i["tmode"] % 3]); B["edge"].config(text="Спад" if i["fall"] else "Фронт")
                     if i["mode"] == st["want"]: st["want"] = None
                     if st["want"] is None:
@@ -261,7 +270,9 @@ def window():
                         elif i["mode"] and (i["mode"] == 2) != (st["view"] == "tester"): st["view"] = "tester" if i["mode"] == 2 else "signal"                            # changed on the device
                     dt = time.time() - st["t"]
                     if dt > 2: root.title(f"DSO-TC2: {st['n'] / dt:.0f} снимков/с" + (f", аккумулятор {i['bat'] / 1000:.2f} В" if i["bat"] else "") + (", ждёт запуска" if i["waiting"] else "")); st["n"], st["t"] = 0, time.time()
+                elif k == "gen": gen["device"] = a[0], a[1]; say(f"Генератор: {a[0]} кГц, {a[1]} %")
                 elif k == "link":
+                    gen["device"] = None
                     st["first"] = True; st["off"], t = missing(a[0]); say(t or a[0].split(" resets")[0])
                     for n, w in B.items(): w.config(state="disabled" if n.rstrip("−+") in st["off"] or n in st["off"] or "rec" in st["off"] and n.rstrip("−+") in ("sec", "rate") else "normal")
                 elif k == "page": pg.draw(a[0]); new = True; say("  ".join(pc.texts(a[0]))[:150])

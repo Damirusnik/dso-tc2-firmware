@@ -213,7 +213,7 @@ static u32 root(u64 v) { u64 r = 0; for (u64 b = (u64)1 << 40; b; b >>= 2) { if 
 void measure(const struct ui *u, const struct sig *g, struct meas *m)
 {
     u32 lo = 0, hi = BINS - 1, min = 4095, max = 0, cut = g->n / 100, k; s64 sum = 0; u64 sq = 0;
-    *m = (struct meas){ 0, 0, 0, 0, 0, 0, u->level, -1 };
+    *m = (struct meas){ 0, 0, 0, 0, 0, 0, u->level, -1, 0 };
     if (!g->n || g->n > 65535) return;
     for (u32 i = 0; i < BINS; i++) hist[i] = 0;
     for (u32 i = 0; i < g->n; i++) {
@@ -322,7 +322,7 @@ static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
 {
     char t[24], freq[16], vpp[16]; int x, y;
-    area(u); clear(); plot(u, g, m);
+    area(u); clear(); plot(u, g, m); if (m->fast) { box(PX + 14, PY + 2, 84, 17, BLACK); text(PX + 16, PY + 2, "мало точек", TRIG); }      /* the trace is not the signal */
     if (m->freq_hz) ui_value(freq, m->freq_hz, HZ); else cat(freq, "---");
     signed_value(vpp, ui_uv(u, g, (m->hi - m->lo) * 16), UV);
 

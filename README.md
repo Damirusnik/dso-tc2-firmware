@@ -29,7 +29,7 @@ copy. The flash build is meant for a separate CH32F103C8T6.
     python ch32/app.py                  # window on the computer: signal, spectrum, tester, recording
     python ch32/pc.py --help            # the same from the command line
     ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
-    python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars, redrawn when ui.c is saved
+    python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars (the firmware uses 4, BARS in ui.h)
 
 Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
 with our unit, USB-A to C does. The texts on the screen are in Russian.

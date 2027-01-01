@@ -49,7 +49,9 @@ class Info(b: ByteBuffer) {
     val levelAuto = u8[9] != 0.toByte(); val roll = u8[10] != 0.toByte(); val mid = u8[11].toInt() and 255
     val batMv = b.short.toInt() and 0xFFFF; val head = b.short.toInt() and 0xFFFF; val khz = b.get().toInt(); val dutyOut = b.get().toInt()
     /** NORMAL waits for the next event in the memory of the last one: no samples now, the last picture still counts */
-    val held = (b.get() != 0.toByte()).also { b.get() }
+    val held = b.get() != 0.toByte()
+    /** fewer than four samples per period: the curve is not the signal, the frequency is right */
+    val fast = b.get() != 0.toByte()
     val seq = b.int; val page = b.int
     /** volts per code at the probe tip; volts per division */
     val scale = mvDiv / 1000.0 / gain * (if (x10) 10 else 1)
