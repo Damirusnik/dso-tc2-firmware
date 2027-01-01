@@ -22,6 +22,8 @@ QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sam
 NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code mode pages page_err cmds "
          "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort lost").split()
 FORGET = 0xE000ED0C, [0x05FA0002]                               # the interrupt the vendor program was in when it stopped: it would block ours
+NO_IRQ = [(0xE000E180, [0xFFFFFFFF] * 2), (0xE000E280, [0xFFFFFFFF] * 2)]                    # its interrupts off, and the waiting ones forgotten: their code is in the flash that the protection has closed
+DHCSR, LOCKUP = 0xE000EDF0, 1 << 19
 
 
 def symbols(part):
@@ -33,7 +35,7 @@ class Chip:
     def __init__(self, t): self.t, self.r = t, t.read32
 
     def w(self, a, words):
-        assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0] or (a, words) == FORGET, hex(a)
+        assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0] or (a, words) in [FORGET] + NO_IRQ, hex(a)
         self.t.write_memory_block32(a, words)
 
     def check(self, cold=False):
@@ -67,9 +69,13 @@ class Chip:
             time.sleep(.02)
             if list(t.read_memory_block32(RAM, len(w))) == w: break
         else: sys.exit("the program in RAM differs from the file, not started")
-        self.w(*FORGET)
-        for reg, v in (("primask", 1), ("control", 0), ("xpsr", 0x01000000), ("msp", TOP), ("pc", RAM)): t.write_core_register(reg, v)
-        t.resume()
+        for _ in range(3):                                          # an interrupt that the core had already accepted comes before our first instruction, and the core locks up; seen once
+            for q in NO_IRQ + [FORGET]: self.w(*q)
+            for reg, v in (("primask", 1), ("control", 0), ("xpsr", 0x01000000), ("msp", TOP), ("pc", RAM)): t.write_core_register(reg, v)
+            t.resume(); time.sleep(.02)
+            if not self.r(DHCSR) & LOCKUP: return
+            t.halt()
+        sys.exit("the program is in RAM, but the core does not start")
 
 
 def image(part):
@@ -108,13 +114,13 @@ class Fake:                                                         # memory and
     def __init__(self, **k):
         self.m = {0xE0042000: 0x20036410, 0xE000ED00: 0x411FC231, 0xE000EDF0: 0x000B0001, A: 0, A + 4: 0x30000000, B: 0x33333333, B + 4: 0x33333333,
                   C: 0, C + 4: 0x33300000, RCC + 4: 0x0021000A, RCC + 0x18: 0x21C, RCC + 0x14: 1, DMA + 8: 0x25A1, TIM1: 1}
-        self.m.update(k.get("m", {})); self.stuck, self.reg, self.on, self.log = k.get("stuck"), {}, False, []
-    def read32(self, a): return self.m.get(a, 0)
+        self.m.update(k.get("m", {})); self.stuck, self.reg, self.on, self.log, self.locks = k.get("stuck"), {}, False, [], k.get("locks", 0)
+    def read32(self, a): return 0x00010001 if a == DHCSR and self.on and not self.locks else self.m.get(a, 0)
     def write_memory_block32(self, a, w):
         self.log.append(a)
         for i, v in enumerate(w): self.m[a + 4 * i] = self.m.get(a, 0) if a == self.stuck else v
     def read_memory_block32(self, a, n): return [self.m.get(a + 4 * i, 0) for i in range(n)]
-    def halt(self): self.log.append("halt")
+    def halt(self): self.log.append("halt"); self.locks -= self.on; self.on = False
     def resume(self): self.on = True
     def write_core_register(self, r, v): self.reg[r] = v
 
@@ -122,7 +128,10 @@ class Fake:                                                         # memory and
 def selftest():
     for part in PARTS: b = image(part); assert len(b) > 8000
     f = Fake(); c = Chip(f); assert c.check() == [] and c.state() is None
-    c.run(b); assert f.on and f.reg["pc"] == RAM and f.reg["msp"] == TOP and f.m[DMA + 8] == 0 and f.log[0] == "halt" and f.log[1:10] == QUIET and FORGET[0] in f.log
+    c.run(b); assert f.on and f.reg["pc"] == RAM and f.reg["msp"] == TOP and f.m[DMA + 8] == 0 and f.log[0] == "halt" and f.log[1:10] == QUIET and FORGET[0] in f.log and f.log.count("halt") == 1 and all(a in f.log for a, _ in NO_IRQ)
+    f = Fake(locks=1); Chip(f).run(b); assert f.on and f.log.count("halt") == 2                  # locked up at the first start
+    try: Chip(Fake(locks=9)).run(b); raise AssertionError("started")
+    except SystemExit as e: assert "does not start" in str(e)
     assert struct.pack("<4I", *f.read_memory_block32(RAM, 4)) == b[:16]
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
         assert Chip(Fake(m=m)).check(), m                           # wrong chip, wrong pins, no clock: refused
