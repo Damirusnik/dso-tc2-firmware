@@ -31,8 +31,8 @@ copy. The flash build is meant for a separate CH32F103C8T6.
     ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
     python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars (the firmware uses 4, BARS in ui.h)
 
-Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
-with our unit, USB-A to C does.
+Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. USB-A to C works everywhere we
+tried; a USB-C to C cable works with our phone but not with our laptop, the reason is open.
 
 **Languages: English, German, Russian.** The flash build has all three, the last item of the menu changes them and the choice is kept. The trials in RAM
 have room for one: `make -C ch32 L=de`, `L=ru`, without it English. The windows on the computer follow the language of the system or `--lang en`, `de`, `ru`.
@@ -54,7 +54,7 @@ stops after each one. From the command line, ten pictures:
 Kotlin, Android 10 or newer, no permissions except access to the USB device. Shows signal, spectrum and tester pages, records without
 gaps to WAV. English, German or Russian, as the phone is set; from Android 13 on also for this app alone. Checked on a Galaxy S21 (Android 15) with the trials 1, 2, 4 and 8: signal, spectrum, generator, all keys, autoset, zero calibration, trigger modes, slow sweep,
 a page of the component tester, recordings at 132 and 529 kS/s. Build: put the path of the Android SDK into `android/local.properties`
-(`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host (OTG adapter).
+(`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host: a USB-C to C cable or an OTG adapter.
 
 ## tester/
 
