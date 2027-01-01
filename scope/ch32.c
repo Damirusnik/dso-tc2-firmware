@@ -2,6 +2,8 @@
  * The pins and the display are left as the vendor firmware set them; the clock goes from 80 to 72 MHz, USB needs that. The flash is not
  * used. PA1 = scope input, PB0-15 = display data, PC13/14/15 = DCX/WRX/RDX, PA15 = CSX. The MM32 holds a key code on PA5, PA7, PA4.
  * Commands over USB, one per line, as on the N32 (pc.py): i = info, s [keys] = screen, c = last capture, p <bytes> = test pattern.
+ * New: w <samp> <div> <bits> <blocks> = samples without a gap, blocks of 64 bytes, 16 or 8 bits each; TEST or any byte from the computer
+ * ends it. struct hdr 'w' comes first, struct hdr 'e' last: n = blocks sent, err 1 = the computer was too slow, 2 = stopped.
  * Switching the device off brings the vendor firmware back. */
 #include "ui.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32;
@@ -101,6 +103,37 @@ static void putn(const char *name, u32 v)
     do t[k++] = '0' + v % 10; while (v /= 10);
     while (k && outn < sizeof out) out[outn++] = t[--k];
 }
+static u32 numarg(const char **p) { u32 v = 0; while (**p == ' ') ++*p; while (**p >= '0' && **p <= '9') v = v * 10 + *(*p)++ - '0'; return v; }
+static void stream(const char *p)
+{
+    const u32 N = (_cap_end - _cap) & ~63u;                           /* samples in the ring, a multiple of a block */
+    u32 samp = numarg(&p) & 7, div = numarg(&p) & 3, bits = numarg(&p), total = numarg(&p), per = bits == 8 ? 64 : 32;
+    struct hdr h = { { 'N', '3', '2', 'w' }, total, cycles[samp] * 2 * (div + 1), 0, samp, bits == 8 ? 8 : 16, MHZ * 1000, 0 };      /* cycles: core clocks per sample */
+    if (!send(&h, sizeof h)) return;
+    while (ep1_busy && S.configured) usb_poll();
+    R(DMA + 8) = 0; R(ADC + 8) = 0; R(ADC) = 0; R(RCC + 4) = (R(RCC + 4) & ~(3u << 14)) | div << 14;
+    R(ADC + 0x10) = samp << 3; R(ADC + 0x2C) = 0; R(ADC + 0x34) = 1; R(ADC + 8) = 1; delay_us(5);
+    R(DMA + 4) = 0xF; R(DMA + 0x10) = ADC + 0x4C; R(DMA + 0x14) = (u32)_cap; R(DMA + 0x0C) = N;
+    R(DMA + 8) = 3u << 12 | 1u << 10 | 1u << 8 | 1u << 7 | 1u << 5 | 1;                     /* in a circle */
+    R(ADC + 8) = 1 | 1u << 1 | 1u << 8 | 7u << 17 | 1u << 20; R(ADC + 8) |= 1u << 22;
+    u32 rd = 0, have = 0, pos = 0, sent = 0, err = 0, last = CYC, ep = bus_epoch, rx = S.rx, lap = N * h.cycles;
+    while (sent < total) {
+        u32 now = CYC, q = (N - R(DMA + 0x0C)) % N; have += (q + N - pos) % N; pos = q;
+        if (now - last > lap - lap / 8 || have > N - 8) { err = 1; break; }                  /* the ring has run over the unread part */
+        last = now;
+        usb_poll();
+        if (!S.configured || ep != bus_epoch) { err = 4; break; }
+        if (S.rx != rx || key_code() == 4) { err = 2; break; }
+        if (ep1_busy || have < per) continue;
+        const u16 *s = _cap + rd;
+        if (per == 32) for (u32 i = 0; i < 64; i += 2) PM(E1T + i) = *s++;
+        else for (u32 i = 0; i < 64; i += 2, s += 2) PM(E1T + i) = s[0] >> 4 | (s[1] >> 4) << 8;
+        PM(1 * 8 + 2) = 64; ep1_busy = 1; ep_tx(1, TX_VALID); S.tx += 64;
+        rd = (rd + per) % N; have -= per; sent++;
+    }
+    R(ADC + 8) = 1; R(DMA + 8) = 0; R(RCC + 4) &= ~(3u << 14);
+    linen = 0; line_ready = 0; h.magic[3] = 'e'; h.n = sent; h.err = err; if (err != 4) send(&h, sizeof h);
+}
 static u32 command(struct ui *u, const struct sig *g)                 /* 1 = the next picture goes to the computer too */
 {
     struct hdr h = { { 'N', '3', '2', 'c' }, g->n, g->n * cycles[S.code] * 2, S.err, S.code, 2, MHZ * 1000, 0 };
@@ -109,7 +142,8 @@ static u32 command(struct ui *u, const struct sig *g)                 /* 1 = the
     if (line[0] == 'i') {
         outn = 0; putn("DSO-TC2 scope 0.1 ch32 ram crystal mhz=", S.mhz); putn(" resets=", S.resets); putn(" usberr=", S.usb_err); putn(" sofs=", S.sofs);
         putn(" frames=", S.frames); putn(" keys=", S.keys); putn(" nmax=", _cap_end - _cap); putn(" err=", S.err); out[outn++] = '\r'; out[outn++] = '\n'; send(out, outn);
-    } else if (line[0] == 'c') { if (send(&h, sizeof h)) send(_cap, h.n * 2); }
+    } else if (line[0] == 'w') { char a[sizeof line]; for (u32 i = 0; i < sizeof line; i++) a[i] = line[i]; line_ready = 0; linen = 0; stream(a + 1); }
+    else if (line[0] == 'c') { if (send(&h, sizeof h)) send(_cap, h.n * 2); }
     else if (line[0] == 'p') {
         u32 n = 0, i = 0; u16 __attribute__((may_alias)) *b = (void *)fb;                          /* the strip buffer is free between two pictures */
         for (; *p; p++) if (*p >= '0' && *p <= '9') n = n * 10 + *p - '0';
@@ -137,7 +171,7 @@ static void run(void)
     for (;;) {
         u32 t = CYC, d = 0, remote = 0;
         usb_poll();
-        if (line_ready) { remote = command(&u, &g); line_ready = 0; linen = 0; }
+        if (line_ready) { u32 w = line[0] == 'w'; remote = command(&u, &g); line_ready = 0; linen = 0; if (w) g.n = 0; }
         if (u.run || !g.n) { capture(ui_span_us(&u), &g); measure(&g, &m); S.n = g.n; S.rate = g.rate; S.freq = m.freq_hz; S.vpp = m.vpp_mv; }
         if (remote) {
             struct hdr h = { { 'N', '3', '2', 's' }, (32 + W * HT / 2) / 2, S.draw_us * MHZ, S.err, 0, 0, MHZ * 1000, 0 };
