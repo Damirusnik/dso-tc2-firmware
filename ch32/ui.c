@@ -255,9 +255,10 @@ void ui_roll_clear(void) { head = 0; for (int x = 0; x < W; x++) lo[x] = 255, hi
 void ui_roll(const struct ui *u, int a, int b)
 {
     static const struct sig g = { 0, 0, 0, 0, GAIN };
-    area(u); int x = PX + head % PW, y = (x + 1 - PX) % PW + PX; lo[x] = 255; hi[x] = 0;
+    area(u); int x = PX + head % PW, y; lo[x] = 255; hi[x] = 0;
     if (a <= b) { lo[x] = ypos(u, &g, b * 16); hi[x] = ypos(u, &g, a * 16); }
-    lo[y] = 255; hi[y] = 0; head = (head + 1) % PW;                                          /* the gap in front of the newest column */
+    for (int k = 1; k <= 6; k++) { y = (x + k - PX) % PW + PX; lo[y] = 255; hi[y] = 0; }        /* the gap in front of the newest column */
+    head = (head + 1) % PW;
 }
 
 int ui_roll_rows(const u8 **a, const u8 **b, int *w, int *mid) { *mid = MID; *a = lo + PX; *b = hi + PX; *w = PW; return PW ? head % PW : 0; }
@@ -302,7 +303,7 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
             y = PY + 2 + 38 * i; if (y >= ui_top + STRIP || y + 32 <= ui_top) continue;
             text(PW + 3, y, name[i], GREY);
             if (i == 0) cat(t, freq); else if (i == 1) { if (m->freq_hz) ui_value(t, 1000000000u / m->freq_hz, NS); else cat(t, "---"); }
-            else if (i == 2) cat(t, vpp); else if (i == 3) signed_value(t, ui_uv(u, g, m->mean), UV); else cat(num(t, m->duty), " %");
+            else if (i == 2) cat(t, vpp); else if (i == 3) signed_value(t, ui_uv(u, g, m->mean), UV); else if (m->freq_hz) cat(num(t, m->duty), " %"); else cat(t, "---");
             text(PW + 2, y + 16, t, i ? WHITE : INFO);
         }
     } else {

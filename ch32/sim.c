@@ -81,6 +81,11 @@ static void script(void)
     /* roll */
     u.mode = AUTO; u.run = 1; u.fall = 0; u.level_auto = 1; sg.kind = 2; sg.hz = 3; sg.pp = 4000; u.tb = 13; redraw = 1; WAIT(5000); SIM_CHECK(ui_rolls(&u) && near2(mv((m.hi - m.lo) * 16), 4000, .05), "roll: %d mV", mv((m.hi - m.lo) * 16)); shot(dir, "roll");
     ask("d"); WAIT(200); h = answer('d'); q = (void *)(h + 1); SIM_CHECK(q->roll == 1 && q->n == 248 && gotn == sizeof *h + sizeof *q + 2 * 248, "roll data: %u columns, %u bytes", q->n, gotn);
+    {   /* 3 Hz, 4 V: 118 mV in a column of 3 ms at most, 4 rows; no steps and no jumps between neighbours */
+        const u8 *a = (void *)(q + 1), *b = a + 248; int steps = 0, jumps = 0, holes = 0, rows = 32 * 2 * M_PI * 3 * 2 * ui_tb_us(&u) / 32e6 + 3;
+        for (u32 k = 0; k < 247; k++) { u32 x = (q->head + 1 + k) % 248, y = (x + 1) % 248; if (a[x] > b[x]) { holes++; continue; } steps += b[x] - a[x] > rows; if (k < 246 && a[y] <= b[y]) jumps += a[y] > b[x] + 2 || a[x] > b[y] + 2; }
+        SIM_CHECK(!steps && !jumps && holes <= 6 && !S.lost, "roll: %d steps, %d jumps, %d holes, %u times late", steps, jumps, holes, S.lost);
+    }
     KEY(DOWN, 100); u.tb = 5; u.sel = 0; sg.hz = 1000; WAIT(300); SIM_CHECK(near2(m.freq_hz, 1000, .01), "back from roll: %u Hz", m.freq_hz);
 #endif
     /* the computer: data, screen, keys, stream, pattern, text */

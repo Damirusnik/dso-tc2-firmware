@@ -8,7 +8,36 @@ affiliated with FNIRSI.
 - [`hardware/`](hardware/) — interactive board map, KiCad schematic, board and 3D model, all measurements
 - **[Finding: the trimmer `CT1` is not connected on our unit, one jumper fixes it](hardware/README.md#finding-the-trimmer-ct1-is-not-connected-one-jumper-fixes-it)**
   and raises the scope bandwidth at 2 V/div from about 250 to 350 kHz
+- `ch32/` — own firmware for the **stock** oscilloscope MCU, a CH32F103C8T6, and the program for the computer. Nothing to solder
+- `android/` — app for a phone or tablet over USB
+- `scope/` — the same for the N32G452CCL7, a faster replacement chip
 - `tester/` — own program for the tester MCU, an MM32F103RET6
+
+## ch32/
+
+Oscilloscope and screens for the chip that is in every DSO-TC2. **Not a release:** what runs on the device so far is a trial in RAM
+(capture, screen, buttons, USB, streaming without gaps at 265 kS/s with 16 bits or 529 kS/s with 8 bits). The rest works in the
+simulator and waits for the device: volts for all ranges, trigger modes, slow sweep, autoset, zero calibration, generator,
+pages of the component tester, start from flash.
+
+**Flashing replaces the stock firmware for good.** The chip is read protected, lifting the protection erases it, and we know of no
+copy. The flash build is meant for a separate CH32F103C8T6.
+
+    make -C ch32                        # builds, and runs the tests and the simulator of the device
+    python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep
+    python ch32/ch32.py run 1
+    python ch32/app.py                  # window on the computer: signal, spectrum, tester, recording
+    python ch32/pc.py --help            # the same from the command line
+    ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
+
+Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
+with our unit, USB-A to C does. The texts on the screen are in Russian.
+
+## android/
+
+Kotlin, Android 10 or newer, no permissions except access to the USB device. Shows signal, spectrum and tester pages, records without
+gaps to WAV. Tested against the simulator only. Build: put the path of the Android SDK into `android/local.properties`
+(`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host (OTG adapter).
 
 ## tester/
 
@@ -50,5 +79,5 @@ MM32 and switches the device off.
 
 ## License
 
-Code (`tester/`, `scope/` and the Python and HTML sources in `hardware/`): [MIT](LICENSE). Board map, photos and KiCad files in
+Code (`ch32/`, `android/`, `scope/`, `tester/` and the Python and HTML sources in `hardware/`): [MIT](LICENSE). Board map, photos and KiCad files in
 `hardware/`: [CC BY-SA 4.0](hardware/LICENSE).

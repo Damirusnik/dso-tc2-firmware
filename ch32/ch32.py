@@ -17,7 +17,7 @@ RAM, TOP, MAGIC, PARTS = 0x20000000, 0x20005000, 0x43483330, (1, 2, 4)
 A, B, C, RCC, DMA, TIM1, ADC = 0x40010800, 0x40010C00, 0x40011000, 0x40021000, 0x40020000, 0x40012C00, 0x40012400
 QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sampling and transfers, stopped before loading
 NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code mode pages page_err cmds "
-         "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort").split()
+         "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort lost").split()
 
 
 def symbols(part):

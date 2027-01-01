@@ -48,7 +48,7 @@ extern u32 _bss[], _bss_end[]; extern u16 _cap[], _cap_end[];
 #endif
 volatile struct {                         /* read by ch32.py, same order as NAMES there */
     u32 magic, mhz, frames, key, keys, n, rate, err, frame_us, draw_us, freq, vpp, code, mode, pages, page_err, cmds;
-    u32 resets, setups, stalls, sofs, usb_err, suspends, configured, dtr, rx, tx, tx_abort;
+    u32 resets, setups, stalls, sofs, usb_err, suspends, configured, dtr, rx, tx, tx_abort, lost;
 } S;
 #ifdef SIM
 #include "sim.h"
@@ -242,25 +242,42 @@ static int capture_event(void)
     return 0;
 }
 /* slow settings: columns with the lowest and highest sample; the converter runs in a circle */
-static u32 roll_pos, roll_t, roll_us, roll_on; static int roll_lo, roll_hi;
+static u32 roll_pos, roll_t, roll_acc, roll_on, roll_new; static int roll_lo, roll_hi;
 static struct { int lo, hi, sum, n, cols; } part[2];                  /* numbers of the last half screen and of the running one */
 static void roll_stop(void) { if (roll_on) adc_stop(); roll_on = 0; }
 static void part_clear(int i) { part[i].lo = 9999; part[i].hi = -9999; part[i].sum = part[i].n = part[i].cols = 0; }
+static void roll_col(int lo, int hi)      /* lo > hi: nothing is known about this column */
+{
+    ui_roll(&u, lo, hi); roll_new = 1; if (lo < part[0].lo) part[0].lo = lo;
+    if (hi > part[0].hi) part[0].hi = hi;
+    if (++part[0].cols >= 124) { part[1] = part[0]; part_clear(0); }
+    roll_lo = 4095; roll_hi = 0;
+}
+/* the new samples into columns; also between the strips of a picture, the circle is shorter than a picture takes. The samples are the clock */
+static void roll_take(void)
+{
+    if (!roll_on) return;
+    u32 now = CYC, end = (NCAP - R(DMA + 0x0C)) % NCAP, full = adc_rate / 1000 * (ui_tb_us(&u) / 32), lap = NCAP * (MHZ * 1000000 / adc_rate); int z = zero[u.vd];
+    if (now - roll_t > lap - lap / 8) {                               /* too late, the circle went round: a gap, not a wrong curve */
+        uint64_t acc = roll_acc + (uint64_t)((now - roll_t) / MHZ) * (adc_rate / 1000); while (acc >= full) { acc -= full; roll_col(9999, -9999); }
+        roll_acc = (u32)acc; roll_pos = end; S.lost++;
+    }
+    for (; roll_pos != end; roll_pos = roll_pos + 1 == NCAP ? 0 : roll_pos + 1) {
+        int v = _cap[roll_pos]; if (v < roll_lo) roll_lo = v;
+        if (v > roll_hi) roll_hi = v;
+        part[0].sum += v - z; part[0].n++; roll_acc += 1000; if (roll_acc >= full) { roll_acc -= full; roll_col(roll_lo - z, roll_hi - z); }
+    }
+    roll_t = now;
+}
 static int roll(void)                     /* 1 = a new column */
 {
-    u32 per = ui_tb_us(&u) / 32, done = 0;                            /* microseconds per column */
-    if (!roll_on) { adc_start(NCAP, 7, 0, 1, 0); roll_on = 1; roll_pos = roll_us = 0; roll_t = CYC; roll_lo = 4095; roll_hi = 0; part_clear(0); part_clear(1); ui_roll_clear(); delay_us(50); }
-    u32 end = (NCAP - R(DMA + 0x0C)) % NCAP, d = (CYC - roll_t) / MHZ; int z = zero[u.vd];
-    for (; roll_pos != end; roll_pos = (roll_pos + 1) % NCAP) { int v = _cap[roll_pos]; if (v < roll_lo) roll_lo = v; if (v > roll_hi) roll_hi = v; part[0].sum += v - z; part[0].n++; }
-    roll_t += d * MHZ; roll_us += d;
-    for (; roll_us >= per && (done || roll_hi >= roll_lo); roll_us -= per, done = 1) {
-        ui_roll(&u, roll_lo - z, roll_hi - z);
-        if (roll_lo - z < part[0].lo) part[0].lo = roll_lo - z;
-        if (roll_hi - z > part[0].hi) part[0].hi = roll_hi - z;
-        if (++part[0].cols >= 124) { part[1] = part[0]; part_clear(0); }
+    if (!roll_on) {                       /* as fast as it goes, so that short spikes are seen; slower if the circle would be over in less than 40 ms */
+        u32 slow = NCAP * 7 < 40000 ? 40000 * MHZ / NCAP : 0; adc_start(NCAP, slow ? 6 : 7, slow, 1, 0);
+        roll_on = 1; roll_pos = roll_acc = roll_new = 0; roll_t = CYC; roll_lo = 4095; roll_hi = 0; part_clear(0); part_clear(1); ui_roll_clear();
     }
-    if (!done) return 0;
-    roll_lo = 4095; roll_hi = 0; m = (struct meas){ 0 }; m.trig = -1; g.n = 0; g.zero = z; g.gain = GAIN; g.s = _cap;
+    roll_take(); if (!roll_new) return 0;
+    roll_new = 0; int z = zero[u.vd];
+    m = (struct meas){ 0 }; m.trig = -1; g.n = 0; g.zero = z; g.gain = GAIN; g.s = _cap;
     const int a = part[1].n > 15, c = part[0].n > 15;
     m.lo = part[0].lo < part[1].lo ? part[0].lo : part[1].lo; m.hi = part[0].hi > part[1].hi ? part[0].hi : part[1].hi;
     m.mean = ((c ? part[0].sum / (part[0].n >> 4) : 0) + (a ? part[1].sum / (part[1].n >> 4) : 0)) / (a + c ? a + c : 1);
@@ -269,6 +286,7 @@ static int roll(void)                     /* 1 = a new column */
 #else
 static void disarm(void) { }
 static void roll_stop(void) { }
+static void roll_take(void) { }
 enum { armed = 0 };
 #endif
 
@@ -519,7 +537,7 @@ static void picture(u32 remote)
         u32 a = CYC; paint(); d += CYC - a;
         const u16 *pal = palette;
         for (const u8 *p = fb, *e = fb + sizeof fb; p < e; p++) { u32 b = *p; wr(pal[b >> 4]); wr(pal[b & 15]); }
-        keys_poll(); usb_poll();
+        keys_poll(); usb_poll(); roll_take();
         if (remote) remote = ui_top + STRIP < HT ? send_part(fb, sizeof fb, 0) : send(fb, sizeof fb);
     }
     S.frames++; S.draw_us = d / MHZ; S.frame_us = (CYC - t) / MHZ;
