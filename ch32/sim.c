@@ -173,6 +173,9 @@ static void script(void)
     /* menu: generator page, zero page, tester */
     KEY(MENU_, 1000); WAIT(200); SIM_CHECK(mode == M_MENU, "MENU long: %d", mode);
     menu_sel = 2; KEY(OK_, 100); WAIT(100); i = gen.khz; KEY(UP, 100); WAIT(200); SIM_CHECK(mode == M_GEN && gen.khz == i + 1 && f_khz == i + 1, "generator page %d %d %d", mode, gen.khz, f_khz); shot(dir, "generator"); KEY(MENU_, 100); WAIT(100);
+    /* the language: OK takes the next one, a restart keeps it */
+    menu_sel = MENU_LANG; WAIT(50); SIM_CHECK(ui_lang == EN, "language %d", ui_lang); KEY(OK_, 100); WAIT(100); SIM_CHECK(mode == M_MENU && ui_lang == DE, "language %d after OK", ui_lang); ui_lang = RU; load(); SIM_CHECK(ui_lang == DE, "language %d after a restart", ui_lang); shot(dir, "language");
+    flashmem[32 * last_rec() + 6] |= 0x18; ui_lang = RU; load(); SIM_CHECK(ui_lang == RU, "damaged record: language %d", ui_lang); menu_sel = MENU_LANG; KEY(OK_, 100); WAIT(100); SIM_CHECK(ui_lang == EN, "language %d, not the first again", ui_lang);
     sg.pp = 0; sg.kind = 0; menu_sel = 3; KEY(OK_, 100); WAIT(100); SIM_CHECK(mode == M_ZERO, "zero page"); KEY(OK_, 100); WAIT(3000); SIM_CHECK(zero_step == 2, "calibration from the menu: %d", zero_step); shot(dir, "zero"); KEY(MENU_, 100); WAIT(100);
 #endif
 #if HAS_TESTER

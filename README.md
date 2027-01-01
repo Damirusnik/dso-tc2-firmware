@@ -32,7 +32,12 @@ copy. The flash build is meant for a separate CH32F103C8T6.
     python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars (the firmware uses 4, BARS in ui.h)
 
 Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. A USB-C to C cable does not work
-with our unit, USB-A to C does. The texts on the screen are in Russian.
+with our unit, USB-A to C does.
+
+**Languages: English, German, Russian.** The flash build has all three, the last item of the menu changes them and the choice is kept. The trials in RAM
+have room for one: `make -C ch32 L=de`, `L=ru`, without it English. The windows on the computer follow the language of the system or `--lang en`, `de`, `ru`.
+The three texts stand side by side in the code (`TEXT` in `ch32/ui.c`, `T` in `ch32/app.py`, `tr` in the app), so another language is one more column.
+The pages of the component tester come from the MM32 and stay as they are. The translations are checked on the computer, **not yet on the device**.
 
 Found on the way: the MM32 ignores 40 and 41 kHz, 39 and 41 % for the generator when they are sent the way the vendor firmware sends its commands,
 because the end mark 0x38 turns up inside them. `mm32()` in `ch32/main.c` gets around it.
@@ -47,7 +52,7 @@ stops after each one. From the command line, ten pictures:
 ## android/
 
 Kotlin, Android 10 or newer, no permissions except access to the USB device. Shows signal, spectrum and tester pages, records without
-gaps to WAV. Checked on a Galaxy S21 (Android 15) with the trials 1, 2, 4 and 8: signal, spectrum, generator, all keys, autoset, zero calibration, trigger modes, slow sweep,
+gaps to WAV. English, German or Russian, as the phone is set; from Android 13 on also for this app alone. Checked on a Galaxy S21 (Android 15) with the trials 1, 2, 4 and 8: signal, spectrum, generator, all keys, autoset, zero calibration, trigger modes, slow sweep,
 a page of the component tester, recordings at 132 and 529 kS/s. Build: put the path of the Android SDK into `android/local.properties`
 (`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host (OTG adapter).
 

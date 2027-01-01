@@ -7,6 +7,31 @@ enum { W = 320, HT = 240 };
 #ifndef STRIP
 #define STRIP 16                                   /* rows in fb */
 #endif
+/* Texts: English, German, Russian. With TXT = 0, 1 or 2 only that language is built in (the trials for RAM), else ui_lang chooses at run time.
+ * CP1251: no umlauts. TEXT is one text, LIST text i out of n in a row, TEXT4 four short ones in a row, the same in English and German: ui_word takes one out */
+enum { EN, DE, RU, LANGS };
+const char *ui_word(const char *s, int n);         /* skips n texts */
+#ifdef TXT
+#define ui_lang ((int)TXT)
+#if TXT == 0
+#define TEXT(en, de, ru) en
+#elif TXT == 1
+#define TEXT(en, de, ru) de
+#else
+#define TEXT(en, de, ru) ru
+#endif
+#define LIST(n, i, en, de, ru) ui_word(TEXT(en, de, ru), i)
+#if TXT == 2
+#define TEXT4(latin, ru) ru
+#else
+#define TEXT4(latin, ru) latin
+#endif
+#else
+extern int ui_lang;
+#define TEXT(en, de, ru) ui_word(en "\0" de "\0" ru, ui_lang)
+#define LIST(n, i, en, de, ru) ui_word(en "\0" de "\0" ru, ui_lang * (n) + (i))
+#define TEXT4(latin, ru) ui_word(latin "\0" ru, ui_lang == RU ? 4 : 0)
+#endif
 #ifndef HSHIFT
 #define HSHIFT 2                                   /* level histogram: one bin holds 1 << HSHIFT codes, 2 bytes per bin */
 #endif
@@ -58,13 +83,17 @@ void ui_roll(const struct ui *u, int lo, int hi);  /* roll: one more column, cod
 void ui_roll_clear(void);
 int ui_roll_rows(const uint8_t **lo, const uint8_t **hi, int *width, int *mid);                  /* rows of the picture per column; column that comes next */
 int ui_autoset(struct ui *u, const struct meas *m, int step);                          /* 1 = settings changed, capture again with step + 1 */
-enum { MENU_SCOPE, MENU_TESTER, MENU_GEN, MENU_ZERO, MENU_ITEMS };
+#ifdef TXT
+enum { MENU_SCOPE, MENU_TESTER, MENU_GEN, MENU_ZERO, MENU_ITEMS, MENU_LANG };
+#else
+enum { MENU_SCOPE, MENU_TESTER, MENU_GEN, MENU_ZERO, MENU_LANG, MENU_ITEMS };
+#endif
 struct gen { int khz, duty, sel; };
 void ui_menu(int sel, const struct ui *u, const struct gen *q, int bat_mv, int charging);
 int gen_key(struct gen *g, int up);
 void ui_gen(const struct gen *g);
 void ui_note(const char *title, const char *a, const char *b);                        /* a page with two lines of text */
-void ui_value(char *o, uint32_t v, const char *const unit[4]);      /* three digits, unit[0] for v < 1000, unit[1] above and so on */
+void ui_value(char *o, uint32_t v, const char *unit);               /* three digits; four units in a row: the first for v < 1000, the next above and so on */
 int ui_battery(int mv);                            /* percent, rough Li-ion curve */
 extern const unsigned char *ui_glyph(unsigned char c);                                /* 8x16, leftmost dot = bit 7, CP1251 */
 #endif

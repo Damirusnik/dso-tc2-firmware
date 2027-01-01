@@ -24,7 +24,7 @@ abstract class Pipe {
         while (have < n) {
             broken?.let { throw IOException(it) }
             val left = (end - System.nanoTime()) / 1_000_000
-            if (left <= 0) throw IOException("прибор не отвечает: $have байт из $n")
+            if (left <= 0) throw IOException(tr("the device does not answer: $have bytes of $n", "das Gerät antwortet nicht: $have von $n Bytes", "прибор не отвечает: $have байт из $n"))
             (parts as Object).wait(left)
         }
         take(n)
@@ -82,13 +82,13 @@ class Tc2(private val pipe: Pipe) {
             if (h != null && h.n in 0..40000) return h to pipe.read(h.n * 2)
             pipe.drain()
         }
-        throw IOException("непонятный ответ на «$c»")
+        throw IOException(tr("unknown answer to $c", "unbekannte Antwort auf $c", "непонятный ответ на «$c»"))
     }
-    fun name(): String { pipe.write("i\n".toByteArray()); val s = StringBuilder(); while (true) { val c = pipe.read(1)[0].toInt().toChar(); if (c == '\n') return s.toString().trim(); s.append(c); if (s.length > 400) throw IOException("это не наша прошивка") } }
+    fun name(): String { pipe.write("i\n".toByteArray()); val s = StringBuilder(); while (true) { val c = pipe.read(1)[0].toInt().toChar(); if (c == '\n') return s.toString().trim(); s.append(c); if (s.length > 400) throw IOException(tr("this is not our firmware", "das ist nicht unsere Firmware", "это не наша прошивка")) } }
     fun data(keys: String): Capture {
-        val (h, d) = ask("d $keys".trim(), 'd'); if (d.size < Info.SIZE) throw IOException("короткий ответ: ${h.n}")
+        val (h, d) = ask("d $keys".trim(), 'd'); if (d.size < Info.SIZE) throw IOException(tr("short answer: ", "zu kurze Antwort: ", "короткий ответ: ") + h.n)
         val b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN); val i = Info(b)
-        if (b.position() != Info.SIZE || i.n * 2 != d.size - Info.SIZE) throw IOException("приложение и прошивка разных версий")
+        if (b.position() != Info.SIZE || i.n * 2 != d.size - Info.SIZE) throw IOException(tr("the app and the firmware have different versions", "App und Firmware haben verschiedene Versionen", "приложение и прошивка разных версий"))
         return Capture(i, d.copyOfRange(Info.SIZE, d.size))
     }
     /** number of the last tester page and the page itself, null if [seen] is the last one */
@@ -101,14 +101,14 @@ class Tc2(private val pipe: Pipe) {
     /** samples without a gap; [progress] gets 0..1 and ends the recording with false */
     fun record(seconds: Double, khz: Int, progress: (Double) -> Boolean): Recording {
         val (rate, samp, div) = RATES.last { it.first <= khz * 1000.0 + 1 || it === RATES.first() }; val bits = if (khz <= 220) 16 else 8; val per = if (bits == 8) 64 else 32; val blocks = (seconds * rate / per).toInt() + 1
-        pipe.write("w $samp $div $bits $blocks\n".toByteArray()); val h = head('w') ?: throw IOException("непонятный ответ на запись"); if (h.err != 0) throw IOException("осциллограф не включён")
+        pipe.write("w $samp $div $bits $blocks\n".toByteArray()); val h = head('w') ?: throw IOException(tr("unknown answer to the recording", "unbekannte Antwort auf die Aufzeichnung", "непонятный ответ на запись")); if (h.err != 0) throw IOException(tr("the scope is not on", "das Oszilloskop ist nicht an", "осциллограф не включён"))
         var buf = ByteArray(minOf(blocks.toLong() * 64 + 32, 1 shl 20).toInt()); var n = 0; var stop = false; val whole = blocks.toLong() * 64 + 32
         while (n < whole) {
             val d = pipe.some(minOf(65536, whole - n).toInt()); if (n + d.size > buf.size) buf = buf.copyOf(maxOf(buf.size * 2, n + d.size)); d.copyInto(buf, n); n += d.size
             if (n % 64 == 32 && buf[n - 32] == 'N'.code.toByte() && buf[n - 31] == '3'.code.toByte() && buf[n - 30] == '2'.code.toByte() && buf[n - 29] == 'e'.code.toByte()) break
             if (!stop && !progress(n.toDouble() / whole)) { stop = true; pipe.write("\n".toByteArray()) }
         }
-        val e = ByteBuffer.wrap(buf, n - 32, 32).order(ByteOrder.LITTLE_ENDIAN); if (e.getInt(n - 32) != 0x6532334E || e.getInt(n - 28) * 64 != n - 32) throw IOException("запись оборвалась")
+        val e = ByteBuffer.wrap(buf, n - 32, 32).order(ByteOrder.LITTLE_ENDIAN); if (e.getInt(n - 32) != 0x6532334E || e.getInt(n - 28) * 64 != n - 32) throw IOException(tr("the recording broke off", "die Aufzeichnung brach ab", "запись оборвалась"))
         val zero = h.extra and 0xFFFF; val scale = MV[minOf(h.extra shr 16 and 15, 9)] / 1e5 * (if (h.extra shr 24 and 1 == 1) 10 else 1)
         val v = if (bits == 16) DoubleArray((n - 32) / 2) { ((buf[2 * it].toInt() and 255 or (buf[2 * it + 1].toInt() and 255 shl 8)) - zero) * scale } else DoubleArray(n - 32) { ((buf[it].toInt() and 255) * 16 + 7.5 - zero) * scale }
         return Recording(h.coreKhz * 1000.0 / h.a, v, 2048 * scale, e.getInt(n - 20))

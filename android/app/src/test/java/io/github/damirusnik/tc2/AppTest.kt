@@ -43,10 +43,11 @@ class AppTest {
     private fun head(kind: Char, d: ByteArray, a: Int = 0, err: Int = 0, ch: Int = 0, extra: Int = 0) = ByteBuffer.allocate(32 + d.size).order(ByteOrder.LITTLE_ENDIAN).put("N32$kind".toByteArray()).putInt(d.size / 2).putInt(a).putInt(err).putInt(0).putInt(ch).putInt(72000).putInt(extra).put(d).array()
 
     @Test fun numbersAreWrittenWithThreeDigits() {
-        for ((v, want) in listOf(1234.5 to "1,23 кВ", .0123 to "12,3 мВ", 0.0 to "0 В", -3.3 to "-3,30 В", 999.7 to "1,00 кВ", 50000.0 to "50,0 кВ", 5e-6 to "5,00 мкВ")) assertEquals(want, unit(v, "В"))
+        val v = listOf(1234.5, .0123, 0.0, -3.3, 999.7, 50000.0, 5e-6); setLang("ru"); assertEquals(listOf("1,23 кВ", "12,3 мВ", "0 В", "-3,30 В", "1,00 кВ", "50,0 кВ", "5,00 мкВ"), v.map { unit(it, "V") }); assertEquals("5,00 мкс 1,00 кГц", unit(5e-6, "s") + " " + unit(1e3, "Hz"))
+        setLang("de"); assertEquals(listOf("1,23 kV", "12,3 mV", "0 V", "-3,30 V", "1,00 kV", "50,0 kV", "5,00 µV"), v.map { unit(it, "V") }); setLang("fr"); assertEquals(0, lang); assertEquals(listOf("1.23 kV", "12.3 mV", "0 V", "-3.30 V", "1.00 kV", "50.0 kV", "5.00 µV"), v.map { unit(it, "V") })
     }
     @Test fun theAppKnowsWhatATrialCannotDo() {
-        assertEquals(emptySet<String>() to "", missing("DSO-TC2 0.2 ch32 flash mhz=72")); val (off, t) = missing("DSO-TC2 0.2 ch32 ram8 nmax=1000"); assertEquals(setOf("tester", "auto", "mode", "zero"), off); assertTrue(t.contains("тестера"))
+        assertEquals(emptySet<String>() to "", missing("DSO-TC2 0.2 ch32 flash mhz=72")); val (off, t) = missing("DSO-TC2 0.2 ch32 ram8 nmax=1000"); assertEquals(setOf("tester", "auto", "mode", "zero"), off); assertTrue(t.contains(tr("tester", "Bauteiltester", "тестера")))
         assertTrue("signal" in missing("x ram2 y").first && "tester" !in missing("x ram2 y").first); assertTrue("mode" !in missing("x ram4 y").first && "rec" in missing("x ram4 y").first)
     }
     @Test fun spectrumFindsBothLines() {
@@ -101,23 +102,37 @@ assertTrue(c.info.trig > 0)
     }
     private fun assertEquals(a: Int, b: Int, d: Int) = assertTrue("$a, not $b", abs(a - b) <= d)
 
-    @Test @Config(qualifiers = "w411dp-h891dp-420dpi") fun screens() {
-        assumeTrue(SimPipe.SIM.exists()); val life = Robolectric.buildActivity(MainActivity::class.java).setup(); val a = life.get(); val ui = Shadows.shadowOf(android.os.Looper.getMainLooper()); val root = { (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0) }
+}
+
+/** the whole app against the simulator, once in every language; classes of their own, so that Gradle runs them beside each other */
+@Config(sdk = [34], qualifiers = "en-rUS-w411dp-h891dp-420dpi") class EnglishTest : Screens("en")
+@Config(sdk = [34], qualifiers = "de-rDE-w411dp-h891dp-420dpi") class GermanTest : Screens("de")
+@Config(sdk = [34], qualifiers = "ru-rRU-w411dp-h891dp-420dpi") class RussianTest : Screens("ru")
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+abstract class Screens(private val code: String) {
+    private val out = File("build/shots").apply { mkdirs() }
+    private fun cut(v: View): List<String> = if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { cut(v.getChildAt(it)) } else if (v is android.widget.TextView && v.hasOnClickListeners() && v.layout != null && (v.layout.lineCount > 1 || v.layout.getLineWidth(0) > v.width)) listOf("${v.text}") else listOf()
+    private fun shot(v: View, w: Int, h: Int, name: String) { v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File(out, "$code-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }; assertEquals("no room on a button", listOf<String>(), cut(v)) }
+
+    @Test fun screens() {
+        assumeTrue(SimPipe.SIM.exists()); val life = Robolectric.buildActivity(MainActivity::class.java).setup(); val a = life.get(); assertEquals(listOf("en", "de", "ru").indexOf(code), lang); val ui = Shadows.shadowOf(android.os.Looper.getMainLooper()); val root = { (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0) }
         fun wait(ms: Int) { val e = System.nanoTime() + ms * 1_000_000L; while (System.nanoTime() < e) { ui.idle(); Thread.sleep(5) } }
         fun press(t: String) {
             fun find(v: View): View? = if (v is android.widget.TextView && v.text == t && v.hasOnClickListeners()) v else if (v is android.view.ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) } else null
             find(root())!!.performClick()
         }
         fun hasText(t: String, v: View = root()): Boolean = v is android.widget.TextView && v.text.contains(t) || v is android.view.ViewGroup && (0 until v.childCount).any { hasText(t, v.getChildAt(it)) }
-        shot(root(), 1080, 2200, "0-no-cable"); a.work { SimPipe() }; wait(3500); shot(root(), 1080, 2200, "1-signal"); press("Спектр"); wait(300); shot(root(), 1080, 2200, "2-spectrum")
-        press("Сигнал"); wait(300); a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); press("Пуск"); wait(500)
+        shot(root(), 1080, 2200, "0-no-cable"); a.work { SimPipe() }; wait(3500); shot(root(), 1080, 2200, "1-signal"); press(tr("Spectrum", "Spektrum", "Спектр")); wait(300); shot(root(), 1080, 2200, "2-spectrum")
+        press(tr("Signal", "Signal", "Сигнал")); wait(300); a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press(tr("Stop", "Stopp", "Стоп")); wait(500); press(tr("Run", "Start", "Пуск")); wait(500)
         fun dialog() = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
         fun all(v: View): List<View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else listOf()
-        fun choose(k: Int): List<View> { press("Ещё"); ui.idle(); val l = dialog().listView; l.performItemClick(l, k, k.toLong()); ui.idle(); return all(dialog().window!!.decorView) }
+        fun choose(k: Int): List<View> { press(tr("More", "Mehr", "Ещё")); ui.idle(); val l = dialog().listView; l.performItemClick(l, k, k.toLong()); ui.idle(); return all(dialog().window!!.decorView) }
         fun fields(v: List<View>) = v.filterIsInstance<android.widget.EditText>().map { it.text.toString() }
         fun tap(v: List<View>, t: String, k: Int) = v.filterIsInstance<android.widget.TextView>().filter { it.text == t && it.hasOnClickListeners() }[k].performClick()
         var v = choose(0); assertEquals(listOf("1", "50"), fields(v)); repeat(3) { tap(v, "+", 0) }; tap(v, "−", 0); tap(v, "−", 1); assertEquals(listOf("3", "45"), fields(v)); dialog().getButton(-1).performClick(); wait(700); v = choose(0); assertEquals(listOf("3", "45"), fields(v)); dialog().dismiss()
-        v = choose(1); repeat(9) { tap(v, "+", 0) }; assertEquals("120", fields(v)[0]); dialog().getButton(-1).performClick(); wait(900); assertTrue(hasText("Запись:")); shot(root(), 2200, 1000, "6-recording"); press("Стоп записи"); wait(1500); assertTrue(hasText("Ещё") && !hasText("Запись:"))
-        a.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT; a.build(); press("Тестер"); wait(3500); shot(root(), 1080, 2200, "3-tester"); press("Сигнал"); wait(700); shot(root(), 1080, 2200, "5-stays"); assertTrue(hasText("POWER")); life.pause().stop().destroy()      // closes the cable, and the simulator with it
+        v = choose(1); repeat(9) { tap(v, "+", 0) }; assertEquals("120", fields(v)[0]); dialog().getButton(-1).performClick(); wait(900); assertTrue(hasText(tr("Recording:", "Aufzeichnung:", "Запись:"))); shot(root(), 2200, 1000, "6-recording"); press(tr("Stop rec.", "Rec-Stopp", "Стоп записи")); wait(1500); assertTrue(hasText(tr("More", "Mehr", "Ещё")) && !hasText(tr("Recording:", "Aufzeichnung:", "Запись:")))
+        a.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT; a.build(); press(tr("Tester", "Tester", "Тестер")); wait(3500); shot(root(), 1080, 2200, "3-tester"); press(tr("Signal", "Signal", "Сигнал")); wait(700); shot(root(), 1080, 2200, "5-stays"); assertTrue(hasText("POWER")); life.pause().stop().destroy()      // closes the cable, and the simulator with it
     }
 }

@@ -1,4 +1,4 @@
-/* Tests and pictures on the computer.  host --selftest   host OUT.565 KEYS [samples.u16 rate]   host OUT.565 state NAME=VALUE... (struct ui; hz pp off duty)   host OUT.565 menu N | gen KHZ DUTY SEL | note */
+/* Tests and pictures on the computer, TC2_LANG=1 in German, 2 in Russian.  host --selftest   host OUT.565 KEYS [samples.u16 rate]   host OUT.565 state NAME=VALUE... (struct ui; hz pp off duty)   host OUT.565 menu N | gen KHZ DUTY SEL | note */
 #include "ui.h"
 #include <math.h>
 #include <stddef.h>
@@ -27,10 +27,13 @@ static struct sig make(const struct ui *u, int kind, double hz, double mv, doubl
 static int near_(double a, double b, double rel) { return fabs(a - b) <= fabs(b) * rel + 1e-9; }
 static int colour(int x0, int y0, int x1, int y1, int c) { int n = 0; for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) n += full[y][x] == c; return n; }
 
+/* is exactly this text at this place, in this colour? */
+static int written(int x, int y, const char *t, int c) { for (; *t; t++, x += 8) for (int j = 0; j < 16; j++) for (int i = 0; i < 8; i++) if ((full[y + j][x + i] == c) != (ui_glyph(*t)[j] >> (7 - i) & 1)) return 0; return 1; }
+
 static int selftest(void)
 {
-    static const char *const U[4] = { "a", "b", "c", "d" }; char t[32]; struct ui u; struct meas m; struct sig g;
-    static const struct { uint32_t v; const char *t; } val[] = { { 0, "0 a" }, { 999, "999 a" }, { 1000, "1,00 b" }, { 9994, "9,99 b" }, { 9996, "10,0 b" }, { 99949, "99,9 b" }, { 99960, "100 b" }, { 999499, "999 b" }, { 999500, "1,00 c" }, { 4290000000u, "4,29 d" } };
+    static const char U[] = "a\0b\0c\0d"; char t[32]; struct ui u; struct meas m; struct sig g;
+    static const struct { uint32_t v; const char *t; } val[] = { { 0, "0 a" }, { 999, "999 a" }, { 1000, "1.00 b" }, { 9994, "9.99 b" }, { 9996, "10.0 b" }, { 99949, "99.9 b" }, { 99960, "100 b" }, { 999499, "999 b" }, { 999500, "1.00 c" }, { 4290000000u, "4.29 d" } };
     for (unsigned i = 0; i < sizeof val / sizeof *val; i++) { ui_value(t, val[i].v, U); CHECK(!strcmp(t, val[i].t), "%u -> %s", val[i].v, t); }
     /* every range and time/div, sine and square: volts, frequency, duty, mean, rms, place of the trigger */
     for (int vd = 0; vd < 10; vd++) for (int tb = 0; tb < 12; tb++) for (int kind = SINE; kind <= SQUARE; kind++) for (int fall = 0; fall < 2; fall++) {
@@ -89,7 +92,7 @@ static int selftest(void)
         u.sel = T_POS; draw(&u, &g, &m); int y = 116 + pos * 32 / 100; y = y < 20 ? 20 : y > 211 ? 211 : y; CHECK(colour(0, y - 9, 12, y + 9, 11) > (y > 30 && y < 200 ? 115 : 50) && colour(0, y - 6, 6, y + 6, 5) >= (y > 30 && y < 200 ? 25 : 12), "zero arrow at %d: %d dots, %d white", pos, colour(0, y - 9, 40, y + 9, 11), colour(1, y - 6, 6, y + 6, 5)); }
     /* every item keeps to its place in the bars: another value changes no dot outside it, whatever the texts are */
     for (int k = 0; k < 4000; k++) {
-        static uint8_t was[HT][W]; ui_defaults(&u); u.layout = k % 3; u.sel = k % (ITEMS + 1) - 1; g = (struct sig){ s, 0, 1, ZERO, GAIN }; u.level_auto = 0; u.bat_mv = 3900;
+        static uint8_t was[HT][W]; ui_defaults(&u); u.layout = k % 3; ui_lang = k / 7 % LANGS; u.sel = k % (ITEMS + 1) - 1; g = (struct sig){ s, 0, 1, ZERO, GAIN }; u.level_auto = 0; u.bat_mv = 3900;
         u.tb = rand() % 17; u.vd = rand() % 10; u.x10 = rand() & 1; u.ac = rand() & 1; u.fall = rand() & 1; u.mode = rand() % 3; u.level = rand() % 1801 - 900; u.pos = (rand() % 73 - 36) * 25; m = (struct meas){ .level = u.level, .trig = -1 }; draw(&u, &g, &m); memcpy(was, full, sizeof was);
         int id = rand() % ITEMS, more = 0;
         if (id == T_TIME) u.tb = rand() % 17; else if (id == T_VOLT) u.vd = rand() % 10, more = 1; else if (id == T_COUP) u.ac ^= 1; else if (id == T_PROBE) u.x10 ^= 1, more = 1; else if (id == T_EDGE) u.fall ^= 1; else if (id == T_MODE) u.mode = rand() % 3; else if (id == T_LEVEL) m.level = u.level = rand() % 1801 - 900; else u.pos = (rand() % 73 - 36) * 25;
@@ -99,6 +102,28 @@ static int selftest(void)
             out += !in; if (!in) ox = x, oy = y; }
         CHECK(!out, "item %d changed %d dots outside its place, one at %d, %d (layout %d)", id, out, ox, oy, u.layout); if (bad > 20) break;
     }
+    /* every language: run, stop and wait end before the time, the remark about few points and the names in the panel have room */
+    for (ui_lang = 0; ui_lang < LANGS; ui_lang++) for (int k = 0; k < 3; k++) for (int l = 0; l < LAYOUTS; l++) {
+        ui_defaults(&u); u.layout = l; u.sel = -1; u.run = k; u.waiting = k == 2; g = (struct sig){ s, 0, 1, ZERO, GAIN }; m = (struct meas){ .trig = -1, .fast = 1, .freq_hz = 888888, .duty = 100, .lo = -888, .hi = 888, .mean = -14208 }; draw(&u, &g, &m);
+        CHECK(colour(37, 0, 43, 18, 3) == 7 * 19 && colour(5, 2, 36, 18, 3) < 32 * 17, "language %d: word %d runs into the time", ui_lang, k);
+        CHECK(colour(95, 21, 97, 37, 0) >= (l == BIG ? 0 : 3 * 17), "language %d: few points", ui_lang);
+        CHECK(l != PANEL || colour(W - 2, 21, W - 1, 210, 0) == 2 * 190, "language %d: the panel is too narrow", ui_lang);
+    }
+    /* and the pages with two lines: nothing touches the edges, the big numbers stay clear of their names */
+    for (ui_lang = 0; ui_lang < LANGS; ui_lang++) {
+        struct gen w = { 80, 100, 0 }; WHOLE(ui_gen(&w)); CHECK(colour(0, 212, 7, 239, 0) == 8 * 28 && colour(W - 8, 212, W - 1, 239, 0) == 8 * 28 && colour(190, 33, 197, 70, 11) == 8 * 38 && colour(190, 77, 197, 114, 0) == 8 * 38, "language %d: generator page", ui_lang);
+        WHOLE(ui_menu(MENU_SCOPE, &u, &w, 3900, 0)); CHECK(colour(W - 8, 212, W - 1, 239, 0) == 8 * 28 && colour(20, 212, W - 1, 239, 2) > 200, "language %d: last line of the menu", ui_lang);
+        static const char *const item[LANGS][5] = { { "Oscilloscope", "Component test", "Generator", "Calibrate zero", "Language" }, { "Oszilloskop", "Bauteiltester", "Generator", "Nullabgleich", "Sprache" }, { "Осциллограф", "Тестер деталей", "Генератор", "Калибровка нуля", "Язык" } },
+            *const row[LANGS][5] = { { "Freq", "Period", "Vpp", "Mean", "Duty" }, { "Frequenz", "Periode", "Uss", "Mittel", "Tastgrad" }, { "Частота", "Период", "Размах", "Среднее", "Заполн." } }, *const mode[LANGS][3] = { { "AUTO", "NORM", "SING" }, { "AUTO", "NORM", "EINZ" }, { "АВТО", "НОРМ", "ОДИН" } },
+            *const time[LANGS] = { "200 µs/div", "200 µs/div", "200 мкс/дел" }, *const volt[LANGS] = { "1.00 V/div", "1,00 V/div", "1,00 В/дел" }, *const probe[LANGS] = { "AC, probe X1", "AC, Tastkopf X1", "AC, щуп X1" }, *const name[LANGS] = { "English", "Deutsch", "Русский" };
+        for (int i = 0; i < 5; i++) CHECK(written(8, 30 + 36 * i + 7, item[ui_lang][i], i ? 4 : 5), "language %d: menu item %d", ui_lang, i);
+        ui_defaults(&u); WHOLE(ui_menu(MENU_SCOPE, &u, &w, 3900, 0)); CHECK(written(228 - 4 * strlen(probe[ui_lang]), 160, probe[ui_lang], 4), "language %d: probe", ui_lang);
+        WHOLE(ui_menu(MENU_LANG, &u, &w, 3900, 0)); CHECK(written(228 - 4 * strlen(name[ui_lang]), 134, name[ui_lang], 5), "language %d: its name", ui_lang);
+        for (int i = 0; i < 3; i++) { ui_defaults(&u); u.sel = -1; u.mode = i; g = make(&u, SQUARE, 1000, 3000, 0, .5, 0, N); measure(&u, &g, &m); draw(&u, &g, &m); CHECK(written(place[T_MODE].x + 4, place[T_MODE].y, mode[ui_lang][i], 4), "language %d: mode %d", ui_lang, i); }
+        for (int i = 0; i < 5; i++) CHECK(written(W - 69, 22 + 38 * i, row[ui_lang][i], 4), "language %d: row %d", ui_lang, i);
+        CHECK(BARS != 4 || (written(place[T_TIME].x + 4, place[T_TIME].y, time[ui_lang], 5) && written(place[T_VOLT].x + 4, place[T_VOLT].y, volt[ui_lang], 6)), "language %d: scales", ui_lang);
+    }
+    ui_lang = 0;
     /* the edge turns over with either key */
     ui_defaults(&u); u.sel = T_EDGE; for (int k = 0; k < 6; k++) { int f = u.fall; ui_adjust(&u, k & 1 ? 1 : -1); CHECK(u.fall == !f, "edge"); }
     /* OK reaches every item, in the arrangement with two rows with the long press between them; the long press goes back where it was */
@@ -122,10 +147,11 @@ static int selftest(void)
         ui_defaults(&u); int k = 0; m = (struct meas){ 0 }; while (ui_autoset(&u, &m, k) && ++k < 20) { g = make(&u, DC, 0, 0, v, 0, .02 * ui_mv_div(&u), N); measure(&u, &g, &m); }
         CHECK(k <= 11 && abs(m.mean / 16 - u.pos) < 300 && fabs(ui_uv(&u, &g, m.mean) / 1000. - v) < 200, "auto DC %.0f: %lld, %d steps, position %d", v, (long long)ui_uv(&u, &g, m.mean), k, u.pos);
     }
-    for (int i = 0; i < MENU_ITEMS; i++) for (int k = 0; k < 680; k++) {       /* every setting stays inside the panel */
-        struct gen w = { 80, 100, 0 }; ui_defaults(&u); u.tb = k % 17; u.vd = k / 17 % 10; u.x10 = k / 170 & 1; u.ac = k / 340; WHOLE(ui_menu(i, &u, &w, 3800, 1));
-        CHECK(colour(136, 30, 143, 207, 0) == 8 * 178 && colour(144, 130, 147, 179, 3) == 4 * 50 && colour(308, 130, 311, 179, 3) == 4 * 50, "menu %d, setting %d: text too wide", i, k);
+    for (int i = 0; i < MENU_ITEMS * LANGS; i++) for (int k = 0; k < 680; k++) {       /* every setting stays inside the panel */
+        struct gen w = { 80, 100, 0 }; ui_defaults(&u); u.tb = k % 17; u.vd = k / 17 % 10; u.x10 = k / 170 & 1; u.ac = k / 340; ui_lang = i / MENU_ITEMS; WHOLE(ui_menu(i % MENU_ITEMS, &u, &w, 3800, 1));
+        CHECK(colour(136, 30, 143, 207, 0) == 8 * 178 && colour(144, 130, 147, 179, 3) == 4 * 50 && colour(308, 130, 311, 179, 3) == 4 * 50, "menu %d, setting %d, language %d: text too wide", i % MENU_ITEMS, k, ui_lang);
     }
+    ui_lang = 0;
     struct gen q = { 1, 50, 0 }; for (int i = 0; i < 200; i++) { q.sel = i / 100; gen_key(&q, i % 100 < 90 ? 1 : -1); WHOLE(ui_gen(&q)); } CHECK(q.khz == 70 && q.duty == 90, "generator %d %d", q.khz, q.duty);
     printf(bad ? "%d failures\n" : "ok\n", bad); return bad != 0;
 }
@@ -133,10 +159,11 @@ int main(int c, char **v)
 {
     if (c > 1 && !strcmp(v[1], "--selftest")) return selftest();
     if (c < 3) return 2;
+    if (getenv("TC2_LANG")) ui_lang = atoi(getenv("TC2_LANG")) % LANGS;
     struct ui u; struct meas m; struct sig g; ui_defaults(&u); u.bat_mv = 3900;
     if (!strcmp(v[2], "menu")) { struct gen q = { 1, 50, 0 }; WHOLE(ui_menu(atoi(v[3]), &u, &q, 3900, 0)); }
     else if (!strcmp(v[2], "gen")) { struct gen q = { atoi(v[3]), atoi(v[4]), atoi(v[5]) }; WHOLE(ui_gen(&q)); }
-    else if (!strcmp(v[2], "note")) WHOLE(ui_note("Калибровка нуля", "Отсоедините щуп, нажмите OK", "MENU - отмена"));
+    else if (!strcmp(v[2], "note")) WHOLE(ui_note(TEXT("Calibrate zero", "Nullabgleich", "Калибровка нуля"), TEXT("Take the probe off, press OK", "Tastkopf abnehmen, dann OK", "Отсоедините щуп, нажмите OK"), TEXT("MENU - exit", "MENU - Ende", "MENU - выход")));
     else if (!strcmp(v[2], "state")) {                /* the scope in any state: for mock.py */
         static const struct { const char *n; int o; } f[] = {
 #define F(x) { #x, offsetof(struct ui, x) / sizeof(int) }

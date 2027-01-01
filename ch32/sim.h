@@ -188,6 +188,10 @@ static void usb_poll(void)
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); double w = t.tv_sec - wall0.tv_sec + (t.tv_nsec - wall0.tv_nsec) * 1e-9, s = now / 72e6;
     if (s > w + .002) usleep((s - w) * 1e6); else if (s < w - .3) now += (uint64_t)((w - s - .1) * 72e6);
     char c; while (!line_ready && read(pty, &c, 1) == 1) { S.rx++; if (c == '\n' || c == '\r') { if (linen) { line[linen] = 0; line_ready = 1; }
-        if (linen && *line == '~') { double f, pp, off; int k; if (sscanf(line + 1, "%d %lf %lf %lf", &k, &f, &pp, &off) == 4) sg.kind = k, sg.hz = f, sg.pp = pp, sg.off = off; linen = line_ready = 0; } }      /* mock.py changes the signal */
+        if (linen && *line == '~') { double f, pp, off; int k; if (sscanf(line + 1, "%d %lf %lf %lf", &k, &f, &pp, &off) == 4) sg.kind = k, sg.hz = f, sg.pp = pp, sg.off = off;
+#ifndef TXT
+            if (sscanf(line + 1, " lang %d", &k) == 1) ui_lang = k % LANGS;
+#endif
+            linen = line_ready = 0; } }      /* mock.py changes the signal and the language */
         else if (linen < sizeof line - 1) line[linen++] = c; }
 }

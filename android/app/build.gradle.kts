@@ -23,7 +23,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.maxParallelForks = 2
+                it.maxParallelForks = 3
                 it.inputs.files(rootProject.file("../ch32/build/sim"), rootProject.file("../ch32/build/page"))      // the tests talk to them
                 it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
                 it.testLogging.showStandardStreams = true

@@ -48,9 +48,13 @@ static int big(int x, int y, const char *s, int c) { return chars(x, y, s, c, 2)
 static int len(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static void clear(void) { u32 *p = (void *)fb; for (u32 i = 0; i < sizeof fb / 4; i++) p[i] = 0; }
 
+const char *ui_word(const char *s, int n) { while (n) n -= !*s++; return s; }
+#ifndef TXT
+int ui_lang;
+#endif
 static char *num(char *o, u32 v) { char t[10]; int n = 0; do t[n++] = '0' + v % 10; while (v /= 10); while (n) *o++ = t[--n]; *o = 0; return o; }
 static void cat(char *o, const char *s) { while ((*o++ = *s++)); }
-void ui_value(char *o, u32 v, const char *const unit[4])
+void ui_value(char *o, u32 v, const char *unit)
 {
     int u = 0; u32 d = 0, p = 1;
     while (v >= 999500 && u < 2) { v = v / 1000 + (v % 1000 >= 500); u++; }
@@ -59,12 +63,15 @@ void ui_value(char *o, u32 v, const char *const unit[4])
         if (v < 9995) { v = (v + 5) / 10; d = 2; p = 100; } else if (v < 99950) { v = (v + 50) / 100; d = 1; p = 10; } else v = (v + 500) / 1000;
     }
     o = num(o, v / p);
-    if (d) { *o++ = ','; if (d == 2) *o++ = '0' + v % p / 10; *o++ = '0' + v % 10; }
-    *o++ = ' '; cat(o, unit[u]);
+    if (d) { *o++ = ui_lang == EN ? '.' : ','; if (d == 2) *o++ = '0' + v % p / 10; *o++ = '0' + v % 10; }
+    *o++ = ' '; cat(o, ui_word(unit, u));
 }
-static void signed_value(char *o, s64 v, const char *const unit[4]) { if (!v) { *o++ = '0'; *o++ = ' '; cat(o, unit[2]); return; } if (v < 0) { *o++ = '-'; v = -v; } ui_value(o, v > 0xFFFFFFFF ? 0xFFFFFFFF : (u32)v, unit); }
-static const char *const HZ[4] = { "Гц", "кГц", "МГц", "ГГц" }, *const UV[4] = { "мкВ", "мВ", "В", "кВ" },
-    *const US[4] = { "мкс", "мс", "с", "" }, *const NS[4] = { "нс", "мкс", "мс", "с" };
+static void signed_value(char *o, s64 v, const char *unit) { if (!v) { *o++ = '0'; *o++ = ' '; cat(o, ui_word(unit, 2)); return; } if (v < 0) { *o++ = '-'; v = -v; } ui_value(o, v > 0xFFFFFFFF ? 0xFFFFFFFF : (u32)v, unit); }
+#define HZ TEXT4("Hz\0kHz\0MHz\0GHz", "Гц\0кГц\0МГц\0ГГц")
+#define UV TEXT4("µV\0mV\0V\0kV", "мкВ\0мВ\0В\0кВ")
+#define US TEXT4("µs\0ms\0s\0", "мкс\0мс\0с\0")
+#define NS TEXT4("ns\0µs\0ms\0s", "нс\0мкс\0мс\0с")
+#define PER_DIV TEXT("/div", "/div", "/дел")
 
 int ui_battery(int mv)
 {
@@ -323,25 +330,24 @@ static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
 {
     char t[24], freq[16], vpp[16]; int x, y;
-    area(u); clear(); plot(u, g, m); if (m->fast) { box(PX + 14, PY + 2, 84, 17, BLACK); text(PX + 16, PY + 2, "мало точек", TRIG); }      /* the trace is not the signal */
+    area(u); clear(); plot(u, g, m); if (m->fast) { box(PX + 14, PY + 2, 84, 17, BLACK); text(PX + 16, PY + 2, TEXT("few points", "zu grob", "мало точек"), TRIG); }      /* the trace is not the signal */
     if (m->freq_hz) ui_value(freq, m->freq_hz, HZ); else cat(freq, "---");
     signed_value(vpp, ui_uv(u, g, (m->hi - m->lo) * 16), UV);
 
     box(0, 0, W, BARH - 1, BAR);
-    text(4, 2, !u->run ? "СТОП" : u->waiting ? "ЖДУ" : "ПУСК", !u->run ? STOP : u->waiting ? TRIG : OK);
-    ui_value(t, tbs[u->tb], US); if (BARS == 4) cat(t + len(t), "/дел"); item(u, T_TIME, t, WHITE);
+    text(4, 2, !u->run ? TEXT("STOP", "STOP", "СТОП") : u->waiting ? TEXT("WAIT", "WAIT", "ЖДУ") : TEXT("RUN", "RUN", "ПУСК"), !u->run ? STOP : u->waiting ? TRIG : OK);
+    ui_value(t, tbs[u->tb], US); if (BARS == 4) cat(t + len(t), PER_DIV); item(u, T_TIME, t, WHITE);
     if (!ONLY_PANEL) battery(u->bat_mv, u->charging);
 
     if (!ONLY_PANEL && u->layout == LINE) {                                                        /* readings over the lowest row of the plot */
         y = PY + PH - 17; box(0, y, W, 17, BLACK);
-        text(4, y, freq, INFO); x = text(104, y, "Размах ", GREY); text(x, y, vpp, WHITE);
-        signed_value(t, ui_uv(u, g, m->mean), UV); text(text(232, y, "Ср ", GREY), y, t, WHITE);
+        text(4, y, freq, INFO); x = text(104, y, TEXT("Vpp ", "Uss ", "Размах "), GREY); text(x, y, vpp, WHITE);
+        signed_value(t, ui_uv(u, g, m->mean), UV); text(text(232, y, TEXT("av ", "MW ", "Ср "), GREY), y, t, WHITE);
     } else if (ONLY_PANEL || u->layout == PANEL) {
-        static const char *const name[5] = { "Частота", "Период", "Размах", "Среднее", "Заполн." };
         box(PW, PY, 1, PH, AXIS);
         for (int i = 0; i < 5; i++) {
             y = PY + 2 + 38 * i; if (y >= ui_top + STRIP || y + 32 <= ui_top) continue;
-            text(PW + 3, y, name[i], GREY);
+            text(PW + 3, y, LIST(5, i, "Freq\0Period\0Vpp\0Mean\0Duty", "Frequenz\0Periode\0Uss\0Mittel\0Tastgrad", "Частота\0Период\0Размах\0Среднее\0Заполн."), GREY);
             if (i == 0) cat(t, freq); else if (i == 1) { if (m->freq_hz) ui_value(t, 1000000000u / m->freq_hz, NS); else cat(t, "---"); }
             else if (i == 2) cat(t, vpp); else if (i == 3) signed_value(t, ui_uv(u, g, m->mean), UV); else if (m->freq_hz) cat(num(t, m->duty), " %"); else cat(t, "---");
             text(PW + 2, y + 16, t, i ? WHITE : INFO);
@@ -351,12 +357,11 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
     }
 
     y = PY + PH; box(0, y + 1, W, HT - y - 1, BAR);
-    signed_value(t, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); if (BARS == 4) cat(t + len(t), "/дел"); item(u, T_VOLT, t, TRACE);
+    signed_value(t, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); if (BARS == 4) cat(t + len(t), PER_DIV); item(u, T_VOLT, t, TRACE);
     signed_value(t, ui_uv(u, g, -u->pos * 16), UV); item(u, T_POS, t, INFO);
     item(u, T_COUP, u->ac ? "AC" : "DC", GREY); item(u, T_PROBE, u->x10 ? "X10" : "X1", u->x10 ? TRIG : GREY);
-    static const char *const mode[MODES] = { "АВТО", "НОРМ", "ОДИН" };
-    item(u, T_MODE, mode[u->mode], GREY); item(u, T_EDGE, "", 0);
-    signed_value(t, ui_uv(u, g, m->level * 16), UV); if (BARS == 4 && u->level_auto) cat(t, "середина"); item(u, T_LEVEL, t, u->level_auto ? GREY : TRIG);
+    item(u, T_MODE, LIST(MODES, u->mode, "AUTO\0NORM\0SING", "AUTO\0NORM\0EINZ", "АВТО\0НОРМ\0ОДИН"), GREY); item(u, T_EDGE, "", 0);
+    signed_value(t, ui_uv(u, g, m->level * 16), UV); if (BARS == 4 && u->level_auto) cat(t, TEXT("middle", "Mitte", "середина")); item(u, T_LEVEL, t, u->level_auto ? GREY : TRIG);
 }
 
 /* ---------- autoset: one step per capture ---------- */
@@ -395,7 +400,6 @@ int ui_autoset(struct ui *u, const struct meas *m, int step)
 
 #if !defined PART || PART & 2
 /* ---------- menu, generator, notes ---------- */
-static const char *const item_name[MENU_ITEMS] = { "Осциллограф", "Тестер деталей", "Генератор", "Калибровка нуля" };
 static void title(const char *s, int bat_mv, int charging) { box(0, 0, W, BARH - 1, BAR); text(4, 2, s, WHITE); battery(bat_mv, charging); }
 static void rim(int x, int y, int w, int h, int t, int c) { box(x, y, w, t, c); box(x, y + h - t, w, t, c); box(x, y, t, h, c); box(x + w - t, y, t, h, c); }
 /* 72 x 44 dots, made of boxes: a bitmap would take 400 bytes each */
@@ -404,10 +408,11 @@ static void icon(int i, int x, int y)
     static const u8 scope[][4] = { { 4, 32, 14, 3 }, { 16, 10, 3, 25 }, { 16, 10, 18, 3 }, { 32, 10, 3, 25 }, { 32, 32, 18, 3 }, { 48, 10, 3, 25 }, { 48, 10, 20, 3 } },
         part[][4] = { { 0, 20, 14, 3 }, { 58, 20, 14, 3 } }, zero[][4] = { { 0, 21, 24, 3 }, { 48, 21, 24, 3 } },
         gen[][4] = { { 2, 32, 12, 3 }, { 13, 8, 3, 27 }, { 13, 8, 15, 3 }, { 26, 8, 3, 27 }, { 28, 32, 12, 3 }, { 39, 8, 3, 27 }, { 39, 8, 15, 3 }, { 52, 8, 3, 27 }, { 54, 32, 12, 3 } };
-    static const struct { const u8 (*b)[4]; int n; } set[MENU_ITEMS] = { { scope, N(scope) }, { part, N(part) }, { gen, N(gen) }, { zero, N(zero) } };
+    static const struct { const u8 (*b)[4]; int n; } set[] = { { scope, N(scope) }, { part, N(part) }, { gen, N(gen) }, { zero, N(zero) } };
     if (i == MENU_SCOPE) { rim(x, y, 72, 44, 2, AXIS); for (int k = 1; k < 6; k++) box(x + 12 * k, y + 2, 1, 40, AXIS); box(x + 2, y + 21, 68, 1, AXIS); }
     if (i == MENU_TESTER) rim(x + 12, y + 11, 48, 21, 3, TRACE);
     if (i == MENU_GEN) for (int k = 0; k < 7; k++) box(x + 64 + k, y + 27 + k, 1, 13 - 2 * k, TRACE);
+    if (i == MENU_LANG) { big(x + 20, y + 6, ui_word("EN\0DE\0RU", ui_lang), TRACE); return; }
     if (i == MENU_ZERO) rim(x + 27, y + 6, 18, 33, 3, TRACE);
     for (int k = 0; k < set[i].n; k++) { const u8 *b = set[i].b[k]; box(x + b[0], y + b[1], b[2], b[3], TRACE); }
 }
@@ -415,17 +420,20 @@ static void icon(int i, int x, int y)
 void ui_menu(int sel, const struct ui *u, const struct gen *q, int bat_mv, int charging)
 {
     char a[32], *o = a; const char *b;
+    enum { STEP = 184 / MENU_ITEMS };
     clear(); title("DSO-TC2", bat_mv, charging);
-    for (int i = 0; i < MENU_ITEMS; i++) { int y = 30 + 46 * i; if (i == sel) box(0, y, 136, 40, SEL); text(8, y + 12, item_name[i], i == sel ? WHITE : GREY); }
+    for (int i = 0; i < MENU_ITEMS; i++) { int y = 30 + STEP * i; if (i == sel) box(0, y, 136, STEP - 6, SEL); 
+        text(8, y + STEP / 2 - 11, LIST(5, i, "Oscilloscope\0Component test\0Generator\0Calibrate zero\0Language", "Oszilloskop\0Bauteiltester\0Generator\0Nullabgleich\0Sprache", "Осциллограф\0Тестер деталей\0Генератор\0Калибровка нуля\0Язык"), i == sel ? WHITE : GREY); }
     box(144, 30, 168, 178, BAR); icon(sel, 192, 58);
     if (sel == MENU_SCOPE) {
         signed_value(o, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); o += len(o); cat(o, ", "); ui_value(o + 2, ui_tb_us(u), US);
-        b = u->ac ? u->x10 ? "AC, щуп X10" : "AC, щуп X1" : u->x10 ? "DC, щуп X10" : "DC, щуп X1";
-    } else if (sel == MENU_GEN) { o = num(o, q->khz); cat(o, " кГц, "); o = num(o + 6, q->duty); cat(o, " %"); b = "выход 5 В"; }
-    else if (sel == MENU_TESTER) { cat(o, "3 гнезда: 1 2 3"); b = "деталь, затем TEST"; }
-    else { cat(o, "около 3 секунд"); b = "щуп снять"; }
+        b = LIST(4, !!u->ac * 2 + !!u->x10, "DC, probe X1\0DC, probe X10\0AC, probe X1\0AC, probe X10", "DC, Tastkopf X1\0DC, Tastkopf X10\0AC, Tastkopf X1\0AC, Tastkopf X10", "DC, щуп X1\0DC, щуп X10\0AC, щуп X1\0AC, щуп X10");
+    } else if (sel == MENU_GEN) { o = num(o, q->khz); cat(o, TEXT(" kHz, ", " kHz, ", " кГц, ")); o = num(o + 6, q->duty); cat(o, " %"); b = TEXT("output 5 V", "Ausgang 5 V", "выход 5 В"); }
+    else if (sel == MENU_TESTER) { cat(o, TEXT("3 sockets: 1 2 3", "3 Kontakte: 1 2 3", "3 гнезда: 1 2 3")); b = TEXT("part, then TEST", "Bauteil, dann TEST", "деталь, затем TEST"); }
+    else if (sel == MENU_LANG) { cat(o, TEXT("English", "Deutsch", "Русский")); b = TEXT("OK - next one", "OK - andere", "OK - другой"); }
+    else { cat(o, TEXT("about 3 seconds", "etwa 3 Sekunden", "около 3 секунд")); b = TEXT("take the probe off", "Tastkopf abnehmen", "щуп снять"); }
     text(228 - 4 * len(a), 134, a, WHITE); text(228 - 4 * len(b), 160, b, GREY);
-    text(20, 221, "ВВЕРХ, ВНИЗ - выбор, OK - вход", AXIS);
+    text(20, 221, TEXT("UP, DOWN - choose, OK - open", "AUF, AB - Auswahl, OK - Start", "ВВЕРХ, ВНИЗ - выбор, OK - вход"), AXIS);
 }
 int gen_key(struct gen *g, int up)
 {
@@ -434,18 +442,18 @@ int gen_key(struct gen *g, int up)
 }
 void ui_gen(const struct gen *g)
 {
-    char t[16]; clear(); title("Генератор, 5 В", 0, 0);
+    char t[16]; clear(); title(TEXT("Generator, 5 V", "Generator, 5 V", "Генератор, 5 В"), 0, 0);
     for (int i = 0; i < 2; i++) {
         int y = 32 + 44 * i; if (i == g->sel) box(8, y, W - 16, 40, SEL);
-        text(20, y + 12, i ? "Заполнение" : "Частота", i == g->sel ? WHITE : GREY);
-        cat(num(t, i ? g->duty : g->khz), i ? " %" : " кГц"); big(W - 20 - 16 * len(t), y + 4, t, i == g->sel ? WHITE : TRACE);
+        text(20, y + 12, i ? TEXT("Duty", "Tastgrad", "Заполнение") : TEXT("Frequency", "Frequenz", "Частота"), i == g->sel ? WHITE : GREY);
+        cat(num(t, i ? g->duty : g->khz), i ? " %" : TEXT(" kHz", " kHz", " кГц")); big(W - 20 - 16 * len(t), y + 4, t, i == g->sel ? WHITE : TRACE);
     }
     for (int p = 0; p < 4; p++) {                                                    /* the wave as it comes out */
         int x = 24 + 68 * p, w = 68 * g->duty / 100;
         box(x, 140, w, 2, TRACE); box(x + w, 190, 68 - w, 2, TRACE);
         if (w > 0 && w < 68) { box(x, 140, 2, 52, TRACE); box(x + w, 140, 2, 52, TRACE); }
     }
-    text(20, 216, "OK - другая строка, MENU - выход", AXIS);
+    text(20, 216, TEXT("OK - other line, MENU - exit", "OK - andere Zeile, MENU - Ende", "OK - другая строка, MENU - выход"), AXIS);
 }
 void ui_note(const char *head_, const char *a, const char *b) { clear(); title(head_, 0, 0); text(W / 2 - 4 * len(a), 96, a, WHITE); text(W / 2 - 4 * len(b), 120, b, GREY); }
 #endif

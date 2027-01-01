@@ -155,7 +155,7 @@ static int mm32_update(void)
 union saved { struct { u16 magic; u8 tb, vd, layout, flags, mode, khz, duty, menu; u16 zero[10], sum; }; u16 h[16]; u32 w[8]; };
 static void save_from(union saved *r)
 {
-    r->magic = 0x5443; r->tb = u.tb; r->vd = u.vd; r->layout = u.layout; r->flags = u.ac | u.x10 << 1 | u.fall << 2; r->mode = u.mode; r->khz = gen.khz; r->duty = gen.duty; r->menu = menu_sel;
+    r->magic = 0x5443; r->tb = u.tb; r->vd = u.vd; r->layout = u.layout; r->flags = u.ac | u.x10 << 1 | u.fall << 2 | ui_lang << 3; r->mode = u.mode; r->khz = gen.khz; r->duty = gen.duty; r->menu = menu_sel;
     for (int i = 0; i < 10; i++) r->zero[i] = zero[i];
     u32 s = 0x55AA; for (u32 i = 0; i < 15; i++) s = (s << 1 ^ s >> 15 ^ r->h[i]) & 0xFFFF;
     r->sum = s;
@@ -163,10 +163,16 @@ static void save_from(union saved *r)
 static void load_to(const union saved *r)
 {
     union saved t; struct ui d = u; struct gen e = gen;
+#ifndef TXT
+    int was = ui_lang; ui_lang = r->flags >> 3 & 3;
+#endif
     u.tb = r->tb; u.vd = r->vd; u.layout = r->layout; u.ac = r->flags & 1; u.x10 = r->flags >> 1 & 1; u.fall = r->flags >> 2 & 1; u.mode = r->mode; gen.khz = r->khz; gen.duty = r->duty;
     menu_sel = r->menu; for (int i = 0; i < 10; i++) zero[i] = r->zero[i];
     save_from(&t); int ok = t.sum == r->sum && t.magic == r->magic && u.tb <= ui_tb_last() && u.vd < 10 && u.layout < LAYOUTS && u.mode < MODES && gen.khz >= 1 && gen.khz <= 80 && gen.duty <= 100 && menu_sel < MENU_ITEMS;
     for (int i = 0; i < 10; i++) ok &= zero[i] > ZERO - 200 && zero[i] < ZERO + 200;
+#ifndef TXT
+    ok &= ui_lang < LANGS; if (!ok) ui_lang = was;
+#endif
     if (!ok) { u = d; gen = e; menu_sel = 0; for (int i = 0; i < 10; i++) zero[i] = ZERO; }
     if (u.mode == SINGLE) u.mode = AUTO;
 }
@@ -427,6 +433,9 @@ static void press(int k)
     if (!HAS_TESTER && k == (K_MENU | K_LONG)) return;                /* no menu in the scope trial */
     if (mode == M_MENU) {
         if (k == K_UP || k == K_DOWN) { menu_sel = (menu_sel + MENU_ITEMS + (k == K_UP ? -1 : 1)) % MENU_ITEMS; if (menu_sel < 2) mm32(7, menu_sel == MENU_SCOPE); }
+#ifndef TXT
+        else if (k == K_OK && menu_sel == MENU_LANG) { ui_lang = (ui_lang + 1) % LANGS; save(); }
+#endif
         else if (k == K_OK) { enter(menu_sel == MENU_SCOPE ? M_SCOPE : menu_sel == MENU_TESTER ? M_TESTER : menu_sel == MENU_GEN ? M_GEN : M_ZERO); }
     }
 #if PART == 7
@@ -592,7 +601,7 @@ static void paint(void)
 #endif
 #if PART == 7
     if (mode == M_GEN) { ui_gen(&gen); return; }
-    if (mode == M_ZERO) { ui_note("Калибровка нуля", zero_step == 1 ? "Идёт калибровка..." : zero_step == 2 ? "Готово" : zero_step == 3 ? "Не вышло: снимите сигнал" : "Отсоедините щуп, нажмите OK", zero_step == 1 ? "" : "MENU - выход"); return; }
+    if (mode == M_ZERO) { ui_note(TEXT("Calibrate zero", "Nullabgleich", "Калибровка нуля"), LIST(4, zero_step, "Take the probe off, press OK\0Calibrating...\0Done\0Failed: take the signal off", "Tastkopf abnehmen, dann OK\0Abgleich...\0Fertig\0Fehler: Signal abnehmen", "Отсоедините щуп, нажмите OK\0Идёт калибровка...\0Готово\0Не вышло: снимите сигнал"), zero_step == 1 ? "" : TEXT("MENU - exit", "MENU - Ende", "MENU - выход")); return; }
 #endif
 #if HAS_SCOPE
     ui_draw(&u, &g, &m);
