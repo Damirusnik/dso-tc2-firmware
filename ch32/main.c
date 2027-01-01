@@ -17,11 +17,11 @@
 #ifndef PART
 #define PART 7
 #endif
-#define HAS_SCOPE  ((PART & 5) != 0)
+#define HAS_SCOPE  ((PART & 13) != 0)
 #define HAS_AUTO   (PART & 1)
 #define HAS_TESTER (PART >> 1 & 1)
 #define HAS_SLOW   (PART >> 2 & 1)
-#define FULL       (PART == 7)
+#define HAS_STREAM (PART >= 7)                 /* 7 = everything, 8 = trial in RAM: scope and recording */
 #if defined FLASH || PART == 2                 /* sets up clock, pins and display by itself and greets the MM32: works after a reset too */
 #define COLD
 #endif
@@ -231,6 +231,7 @@ static void rotate(u16 *b, u32 n, u32 k)  /* element k becomes the first */
 }
 /* NORMAL and SINGLE: the converter runs in a circle and its watchdog looks for the level, so nothing is missed between two looks.
    1 = an event is in the middle of the buffer, 0 = none within about 50 ms, a key or a command: ask again */
+static u32 event_t;                       /* of the last picture of a signal */
 static u32 armed;                         /* 0 stopped, 1 filling, 2 waiting for the far side of the level, 3 for the level */
 static u32 arm_t;
 static void disarm(void) { if (armed) { adc_stop(); armed = 0; } }
@@ -426,7 +427,7 @@ struct info {                             /* answer to d, little endian */
     u32 mode, tb_us, mv_div, rate, freq_hz, duty, n; s32 zero, gain, level, pos, lo, hi, mean, rms, trig;
     u8 run, tb, vd, sel, ac, x10, fall, tmode, waiting, level_auto, roll, mid; u16 bat_mv, head; u8 khz, duty_out, spare[2]; u32 seq, page;      /* mid: row of the middle line; head: column that comes next */
 };
-static char out[240]; static u32 outn, cap_seq;
+static char out[PART == 7 ? 240 : 56]; static u32 outn, cap_seq;
 static void putn(const char *name, u32 v)
 {
     char t[12]; u32 k = 0;
@@ -439,7 +440,7 @@ static void header(char kind, u32 n, u32 cyc, u32 err, u32 samp, u32 ch)
 {
     struct hdr h = { { 'N', '3', '2', kind }, n, cyc, err, samp, ch, MHZ * 1000, 0 }; send_part(&h, sizeof h, 0);
 }
-#if FULL
+#if HAS_STREAM
 static void stream(const char *p)
 {
     const u32 N = NCAP & ~63u;                                        /* samples in the ring, a multiple of a block */
@@ -492,15 +493,21 @@ static u32 command(const char *p)         /* 1 = the next picture goes to the co
         return 1;
     }
     if (c == 'i') {
-        outn = 0; putn("DSO-TC2 " NAME " mhz=", S.mhz); putn(" mode=", mode); putn(" resets=", S.resets); putn(" usberr=", S.usb_err); putn(" sofs=", S.sofs); putn(" frames=", S.frames);
-        putn(" keys=", S.keys); putn(" nmax=", NCAP); putn(" pages=", S.pages); putn(" pageerr=", S.page_err); putn(" bat=", bat_mv); putn(" err=", S.err); out[outn++] = '\r'; out[outn++] = '\n'; send(out, outn);
+        outn = 0;
+#if PART == 7
+        putn("DSO-TC2 " NAME " mhz=", S.mhz); putn(" mode=", mode); putn(" resets=", S.resets); putn(" usberr=", S.usb_err); putn(" sofs=", S.sofs); putn(" frames=", S.frames);
+        putn(" keys=", S.keys); putn(" nmax=", NCAP); putn(" pages=", S.pages); putn(" pageerr=", S.page_err); putn(" bat=", bat_mv); putn(" err=", S.err);
+#else                                     /* the trials have no room for more */
+        putn("DSO-TC2 " NAME " nmax=", NCAP);
+#endif
+        out[outn++] = '\r'; out[outn++] = '\n'; send(out, outn);
     } else if (c == 'k') { u32 k = numarg(&p); if (mode != M_TESTER && (k & 7) && (k & 7) <= K_TEST && k < 16) press(k); header('k', 0, 0, 0, mode, 0); send(0, 0); }
     else if (c == 'o') { u32 k = numarg(&p); enter(k); header('o', 0, 0, 0, mode, 0); send(0, 0); }
     else if (c == 'g') { u32 k = numarg(&p), d = numarg(&p); if (k >= 1 && k <= 80 && d <= 100) { gen.khz = k; gen.duty = d; mm32_update(); redraw = 1; } header('g', 0, 0, 0, gen.khz, gen.duty); send(0, 0); }
 #if HAS_AUTO
     else if (c == 'z') { int ok = 0; if (mode == M_SCOPE) { disarm(); roll_stop(); ok = zero_run(); g.n = 0; } header('z', 10, 0, !ok, mode, 0); send(zero, sizeof zero); }
 #endif
-#if FULL
+#if HAS_STREAM
     else if (c == 'w') { if (mode == M_SCOPE) stream(p); else { header('w', 0, 1, 4, 0, 0); send(0, 0); } }
 #endif
 #if HAS_SCOPE
@@ -572,12 +579,16 @@ static void scope_loop(void)
     if (!HAS_SLOW || u.mode == AUTO || auto_step >= 0) {
         capture(); if (!g.n) return;
         measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0;
+#if HAS_SLOW
+        event_t = CYC;
+#endif
         if (HAS_AUTO && auto_step >= 0) { if (ui_autoset(&u, &m, auto_step)) auto_step++; else auto_step = -1; }
     }
 #if HAS_SLOW
     else if (capture_event()) {
-        measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0; if (u.mode == SINGLE) u.run = 0;
-    } else if (!u.waiting && !key_ready && !line_ready) { u.waiting = 1; redraw = 1; disarm(); }       /* shown once, then only the signal counts */
+        measure(&u, &g, &m); cap_seq++; redraw = 1; u.waiting = 0; event_t = CYC; if (u.mode == SINGLE) u.run = 0;
+    } else if (!u.waiting && !key_ready && CYC - event_t > 50000 * MHZ) {      /* by the clock: a window on the computer asks more often than every 50 ms */
+        u.waiting = 1; redraw = 1; disarm(); }       /* shown once, then only the signal counts */
 #endif
     S.n = g.n; S.rate = g.rate; S.freq = m.freq_hz; S.vpp = m.hi - m.lo;
 }

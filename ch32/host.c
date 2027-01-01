@@ -83,6 +83,9 @@ static int selftest(void)
     /* columns that come in while the picture is drawn: the gap stays upright and at the place it had at the start */
     for (int i = 0; i < 300; i++) ui_roll(&u, -90, 90);
     WHOLE((ui_draw(&u, &g, &m), ui_roll(&u, -90, 90), ui_roll(&u, -90, 90))); { int wrong = 0, all = colour(200, 60, 200, 180, 6); for (int x = 0, at = 600 % 248; x < 248; x++) wrong += colour(x, 60, x, 180, 6) != (x >= at && x < at + 6 ? 0 : all); CHECK(!wrong && all > 50, "the gap leans: %d wrong columns, %d dots", wrong, all); }
+    /* the arrow of 0 V: marked when it is chosen, also at 0, with the distance from the middle; no mark otherwise */
+    for (int pos = -900; pos <= 900; pos += 300) { ui_defaults(&u); u.pos = pos; g = make(&u, SINE, 2000, 2000, 0, .5, 0, 1576); measure(&u, &g, &m); draw(&u, &g, &m); CHECK(!colour(0, 21, 60, 215, 11), "mark without a choice");
+        u.sel = T_POS; draw(&u, &g, &m); int y = 116 + pos * 32 / 100; y = y < 29 ? 29 : y > 203 ? 203 : y; CHECK(colour(0, y - 9, 40, y + 9, 11) > 250 && colour(1, y - 6, 6, y + 6, 5) >= 36, "zero arrow at %d: %d dots, %d white", pos, colour(0, y - 9, 40, y + 9, 11), colour(1, y - 6, 6, y + 6, 5)); }
     /* automatic setting: nothing to see at the slow rate does not end the search; the range is checked again when the frequency is found */
     { int step = 0, r = 1; ui_defaults(&u); m = (struct meas){ 0 }; while (r && step < 17 && (!step || u.tb)) r = ui_autoset(&u, &m, step++);
       CHECK(r && !u.tb, "a multiple of the slow rate taken for a direct voltage: time %d after %d steps", u.tb, step);

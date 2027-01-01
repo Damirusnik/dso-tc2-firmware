@@ -11,10 +11,14 @@ from PIL import Image, ImageDraw, ImageFont
 import pc
 
 BG, GRID, AXIS, INK, DIM, TRACE, TRIG, INFO = "#0b1015", "#1d2830", "#3a4b57", "#e8eef2", "#8a9aa6", "#ffdc00", "#ff8c00", "#5ac8ff"
-W, H = 920, 560                                                      # picture; the plot inside it
-LEFT, TOP, RIGHT, BOTTOM = 62, 34, 34, 30
 def font(size, bold=False): return ImageFont.truetype(f"DejaVuSans{'-Bold' if bold else ''}.ttf", size)
-F, FB = font(13), font(15, True)
+def z(n): return max(1, round(n * Z))
+DPI = 1.0                                                            # of the screen, 1 = 96 dots per inch: letters never get smaller than that
+def size(w, h):
+    """the picture, the plot inside it and the letters, all in proportion to the window"""
+    global W, H, Z, LEFT, TOP, RIGHT, BOTTOM, F, FB
+    W, H = max(480, int(w)), max(300, int(h)); Z = max(min(W / 920, H / 560), .85 * DPI); LEFT, TOP, RIGHT, BOTTOM = z(78), z(40), z(38), z(34); F, FB = font(max(11, z(16))), font(max(12, z(18)), True)
+size(920, 560)
 MODE = ("АВТО", "НОРМ", "ОДИН")
 
 
@@ -27,38 +31,43 @@ def unit(v, u, digits=3):
     x = v / k; n = max(0, digits - len(str(int(abs(x) + .0005)))) if abs(x) < 999.5 else 0
     return f"{x:.{n}f}".replace(".", ",") + f" {p}{u}"
 
-def base(w=W, h=H):
-    im = Image.new("RGB", (w, h), BG); return im, ImageDraw.Draw(im)
+def base():
+    im = Image.new("RGB", (W, H), BG); return im, ImageDraw.Draw(im)
 
 def numbers(i, v):
     """texts for the line above the plot, from the samples themselves (the device counts the frequency)"""
-    f = i["freq"]; out = [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---")]
+    f = i["freq"]; out = [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---")] + ([("Заполн.", f"{i['duty']} %")] if f else [])
     if len(v): out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В")), ("Действ.", unit(i["rms"] / 16 * i["scale"], "В")), ("Мин", unit(v.min(), "В")), ("Макс", unit(v.max(), "В"))]
     elif i["roll"]: out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В"))]
-    return out + ([("Заполн.", f"{i['duty']} %")] if f else [])
+    return out
 
-def header(d, items, w=W):
-    x = 8
+def header(d, items):
+    x = z(8)
     for name, val in items:
-        d.text((x, 9), name, DIM, F); x += d.textlength(name, F) + 5; d.text((x, 8), val, INK, FB); x += d.textlength(val, FB) + 14
-        if x > w - 90: break
+        wide = d.textlength(name, F) + z(5)
+        if x + wide + d.textlength(val, FB) > W: break
+        d.text((x, TOP // 2), name, DIM, F, anchor="lm"); d.text((x + wide, TOP // 2), val, INK, FB, anchor="lm"); x += wide + d.textlength(val, FB) + z(13)
+
+def note(d, x, q, text):
+    """a small label beside the cursor"""
+    wide, high = d.textlength(text, F) + z(10), z(24); x, q = min(x + z(8), W - RIGHT - wide), max(q - z(4), TOP + high); d.rectangle((x, q - high, x + wide, q), "#22303a"); d.text((x + z(5), q - high / 2), text, INK, F, anchor="lm")
 
 def scope(i, raw, cursor=None):
     """one capture or the roll as a picture"""
     im, d = base(); pw, ph = W - LEFT - RIGHT, H - TOP - BOTTOM; px, py = pw / 10, ph / 8
     vdiv, tdiv = i["mv_div"] / 1000 * (10 if i["x10"] else 1), i["tb_us"] * 1e-6; mid = i["pos"] * i["scale"]; cy = TOP + ph / 2
     y = lambda v: cy - (v - mid) / vdiv * py
-    for k in range(11): x = LEFT + k * px; d.line((x, TOP, x, TOP + ph), AXIS if k == 5 else GRID)
+    for k in range(11): x = LEFT + k * px; d.line((x, TOP, x, TOP + ph), AXIS if k == 5 else GRID, z(1))
     for k in range(9):
-        q = TOP + k * py; d.line((LEFT, q, LEFT + pw, q), AXIS if k == 4 else GRID); d.text((LEFT - 6, q), unit(mid + (4 - k) * vdiv, "В") if abs(mid + (4 - k) * vdiv) > vdiv / 99 else "0", DIM, F, anchor="rm")
+        q = TOP + k * py; d.line((LEFT, q, LEFT + pw, q), AXIS if k == 4 else GRID, z(1)); d.text((LEFT - z(6), q), unit(mid + (4 - k) * vdiv, "В") if abs(mid + (4 - k) * vdiv) > vdiv / 99 else "0", DIM, F, anchor="rm")
     clip = lambda q: np.clip(q, TOP, TOP + ph)
     if i["roll"]:
         n = i["n"]; lo, hi = np.frombuffer(raw[:n], "u1").astype(float), np.frombuffer(raw[n:2 * n], "u1").astype(float); order = (np.arange(n) + i["head"]) % n if n else []
         if n:                                                        # rows of the device picture, 32 per division, newest column on the right
             lo, hi = lo[order], hi[order]; ok = lo <= hi; x = LEFT + pw - (n - np.arange(n)) * px / 32
             a, b = clip(cy + (lo - i["mid"]) / 32 * py), clip(cy + (hi + 1 - i["mid"]) / 32 * py)
-            for k in np.flatnonzero(ok): d.line((x[k], a[k], x[k], b[k]), TRACE, 3)
-        v = np.array([]); d.text((LEFT + 4, TOP + ph - 18), f"1 деление = {unit(tdiv, 'с')}, новое справа", DIM, F)
+            for k in np.flatnonzero(ok): d.line((x[k], a[k], x[k], b[k]), TRACE, int(px / 32) + 2)
+        v = np.array([]); d.text((LEFT + z(6), TOP + ph - z(6)), f"1 деление = {unit(tdiv, 'с')}, новое справа", DIM, F, anchor="ls")
     else:
         v = pc.volts(i, raw); n = len(v); c = i["trig"] if i["trig"] >= 0 else n // 2
         if n > 1 and i["rate"]:
@@ -66,16 +75,19 @@ def scope(i, raw, cursor=None):
             if s > 3:                                                # several samples per dot: lowest and highest of each column
                 col = np.clip(t.astype(int), LEFT, LEFT + pw); st = np.flatnonzero(np.diff(col, prepend=-1)); lo, hi = np.minimum.reduceat(w, st), np.maximum.reduceat(w, st)
                 lo[1:] = np.minimum(lo[1:], hi[:-1]); hi[1:] = np.maximum(hi[1:], np.minimum.reduceat(w, st)[:-1])
-                for x, p, q in zip(col[st], clip(y(hi)), clip(y(lo))): d.line((x, p, x, q + 1), TRACE)
-            else: d.line(list(zip(np.clip(t, LEFT, LEFT + pw).tolist(), clip(y(w)).tolist())), TRACE, 2)
+                for x, p, q in zip(col[st], clip(y(hi)), clip(y(lo))): d.line((x, p, x, q + z(1)), TRACE)
+            else: d.line(list(zip(np.clip(t, LEFT, LEFT + pw).tolist(), clip(y(w)).tolist())), TRACE, z(2), joint="curve")
         q = y(i["level"] * i["scale"])
-        if TOP <= q <= TOP + ph: d.polygon([(LEFT + pw, q), (LEFT + pw + 9, q - 6), (LEFT + pw + 9, q + 6)], TRIG)
-        if i["trig"] >= 0: x = LEFT + pw / 2; d.polygon([(x - 6, TOP), (x + 6, TOP), (x, TOP + 8)], TRIG)
-    for k in range(0, 11, 1): d.text((LEFT + k * px, H - BOTTOM + 5), unit((k - 5) * tdiv, "с") if k != 5 else "0", DIM, F, anchor="ma") if not i["roll"] else None
+        if TOP <= q <= TOP + ph: d.polygon([(LEFT + pw, q), (LEFT + pw + z(11), q - z(7)), (LEFT + pw + z(11), q + z(7))], TRIG)
+        if i["trig"] >= 0: x = LEFT + pw / 2; d.polygon([(x - z(7), TOP), (x + z(7), TOP), (x, TOP + z(9))], TRIG)
+    texts = [] if i["roll"] else [unit((k - 5) * tdiv, "с") if k != 5 else "0" for k in range(11)]; step = 2 if texts and max(d.textlength(t, F) for t in texts) > px * .95 else 1
+    for k, t in enumerate(texts):
+        if (k - 5) % step == 0: d.text((LEFT + k * px, H - BOTTOM + z(6)), t, DIM, F, anchor="ma")
+    state, colour = ("СТОП", "#ff5050") if not i["run"] else ("ЖДУ ЗАПУСКА", TRIG) if i["waiting"] else ("", INK); d.text((LEFT + z(8), TOP + z(6)), state, colour, FB)
     header(d, numbers(i, v))
     if cursor and LEFT <= cursor[0] <= LEFT + pw and TOP <= cursor[1] <= TOP + ph:
         x, q = cursor; d.line((x, TOP, x, TOP + ph), AXIS); d.line((LEFT, q, LEFT + pw, q), AXIS)
-        label = f"{unit((x - LEFT - pw / 2) / px * tdiv, 'с')}  {unit(mid + (cy - q) / py * vdiv, 'В')}"; wide = d.textlength(label, F) + 10; x = min(x + 8, LEFT + pw - wide); d.rectangle((x, q - 24, x + wide, q - 4), "#22303a"); d.text((x + 5, q - 21), label, INK, F)
+        note(d, x, q, f"{unit((x - LEFT - pw / 2) / px * tdiv, 'с')}  {unit(mid + (cy - q) / py * vdiv, 'В')}")
     return im
 
 def spectrum_of(v, rate):
@@ -98,23 +110,28 @@ def spectrum(i, raw, cursor=None):
     full = f, a = spectrum_of(v, i["rate"]); db = 20 * np.log10(a + 1e-9); top = float(np.ceil((max(db.max(), 20 * np.log10(i["scale"] * 3)) + 3) / 10) * 10); span = 80
     far = min(f[-1], max(20 * i["freq"], 60 * f[1])) if i["freq"] else f[-1]; n = int(np.searchsorted(f, far)) + 1; f, a, db = f[:n], a[:n], db[:n]
     X = lambda q: LEFT + q / f[-1] * pw; Y = lambda q: TOP + np.clip((top - q) / span, 0, 1) * ph
-    step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5) if f[-1] / s <= 11)
-    for k in range(int(f[-1] / step) + 1): x = X(k * step); d.line((x, TOP, x, TOP + ph), GRID); d.text((x, H - BOTTOM + 5), unit(k * step, "Гц") if k else "0", DIM, F, anchor="ma")
-    for k in range(0, span + 1, 10): q = Y(top - k); d.line((LEFT, q, LEFT + pw, q), GRID); d.text((LEFT - 6, q), f"{top - k:.0f}", DIM, F, anchor="rm")
-    d.text((8, H - BOTTOM + 5), "дБВ", DIM, F); col = X(f).astype(int); st = np.flatnonzero(np.diff(col, prepend=-1)); d.line(list(zip(col[st].tolist(), Y(np.maximum.reduceat(db, st)).tolist())), TRACE, 1)
+    step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5) if f[-1] / s <= min(11, pw / d.textlength("8888 кГц", F)))
+    for k in range(int(f[-1] / step) + 1): x = X(k * step); d.line((x, TOP, x, TOP + ph), GRID, z(1)); d.text((x, H - BOTTOM + z(6)), unit(k * step, "Гц") if k else "0", DIM, F, anchor="ma")
+    for k in range(0, span + 1, 10): q = Y(top - k); d.line((LEFT, q, LEFT + pw, q), GRID, z(1)); d.text((LEFT - z(6), q), f"{top - k:.0f}", DIM, F, anchor="rm")
+    d.text((z(8), H - BOTTOM + z(6)), "дБВ", DIM, F); col = X(f).astype(int); st = np.flatnonzero(np.diff(col, prepend=-1)); d.line(list(zip(col[st].tolist(), Y(np.maximum.reduceat(db, st)).tolist())), TRACE, z(1))
     p = peaks(*full)
     for q, lv in p:
         if q > f[-1]: continue
-        x = X(q); yy = Y(20 * np.log10(lv)); d.polygon([(x - 4, yy - 9), (x + 4, yy - 9), (x, yy - 2)], INFO)
+        x = X(q); yy = Y(20 * np.log10(lv)); d.polygon([(x - z(5), yy - z(10)), (x + z(5), yy - z(10)), (x, yy - z(2))], INFO)
     header(d, [(unit(q, "Гц"), unit(lv, "В")) for q, lv in p] or [("Спектр", "линий над шумом нет")])
     if cursor and LEFT <= cursor[0] <= LEFT + pw and TOP <= cursor[1] <= TOP + ph:
-        x = cursor[0]; k = int(np.clip((x - LEFT) / pw * (len(f) - 1), 0, len(f) - 1)); d.line((x, TOP, x, TOP + ph), AXIS); label = f"{unit(f[k], 'Гц')}  {db[k]:.0f} дБВ"; wide = d.textlength(label, F) + 10; x = min(x + 8, LEFT + pw - wide)
-        d.rectangle((x, cursor[1] - 24, x + wide, cursor[1] - 4), "#22303a"); d.text((x + 5, cursor[1] - 21), label, INK, F)
+        x = cursor[0]; k = int(np.clip((x - LEFT) / pw * (len(f) - 1), 0, len(f) - 1)); d.line((x, TOP, x, TOP + ph), AXIS); note(d, x, cursor[1], f"{unit(f[k], 'Гц')}  {db[k]:.0f} дБВ")
     return im
 
 def tester(pg):
-    im, d = base(); k = pg.im.resize((640, 480), 0); im.paste(k, ((W - 640) // 2, (H - 480) // 2)); return im
+    im, d = base(); k = min(W / 320, H / 240); w, h = int(320 * k), int(240 * k); im.paste(pg.im.resize((w, h), 0 if k == int(k) else 1), ((W - w) // 2, (H - h) // 2)); return im
 
+
+def missing(text):
+    """(parts of the window that the program in the device has no code for, a line about it). `text` is its answer to i; the trials in RAM are called ram1, ram2, ram4, ram8"""
+    p = int(text.split(" ram")[1][:1]) if " ram" in text else 15
+    off = [(n, k) for n, k, has in (("осциллографа", "signal spectrum run t- t+ v- v+ ac x10 edge l+ l- p+ p- home csv", p & 13), ("тестера", "tester", p & 2), ("автонастройки", "auto", p & 1), ("режимов запуска", "mode", p & 4), ("калибровки", "zero", p & 1), ("записи", "rec", p & 8)) if not has]
+    return {b for _, k in off for b in k.split()}, f"Пробная программа {p}: в ней нет " + ", ".join(n for n, _ in off) if off else ""
 
 class Link(threading.Thread):
     """Talks to the device beside the window. `want` takes calls; results come out of `got` as (kind, ...)."""
@@ -148,18 +165,19 @@ def window():
     import tkinter as tk
     from tkinter import ttk
     from PIL import ImageTk
-    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False, "want": None, "first": True}; pg = pc.Page()
+    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False, "want": None, "first": True, "off": set()}; pg = pc.Page()
     style = ttk.Style(root); style.theme_use("clam")
-    for n in ("TFrame", "TLabel", "TButton", "TSpinbox"): style.configure(n, background="#16202a", foreground=INK, bordercolor="#2b3a46", fieldbackground="#0b1015", arrowcolor=INK, font=("DejaVu Sans", 10))
-    style.map("TButton", background=[("active", "#24527a")]); style.configure("On.TButton", background="#185ac8", foreground=INK)
-    lab = tk.Label(root, bg=BG, bd=0); lab.grid(row=0, column=0, sticky="nw"); side = ttk.Frame(root, padding=8); side.grid(row=0, column=1, sticky="ns"); status = tk.Label(root, bg="#101820", fg=DIM, anchor="w", padx=8, pady=4, font=("DejaVu Sans", 10)); status.grid(row=1, column=0, columnspan=2, sticky="we")
+    for n in ("TFrame", "TLabel", "TButton", "TEntry"): style.configure(n, background="#16202a", foreground=INK, bordercolor="#2b3a46", lightcolor="#2b3a46", darkcolor="#2b3a46", fieldbackground="#0b1015", insertcolor=INK, font=("DejaVu Sans", 10))
+    style.configure("On.TButton", background="#185ac8", foreground=INK)
+    style.map("TButton", foreground=[("disabled", "#4a5a66")], background=[("disabled", "#111a22"), ("active", "#24527a")]); big = max(1.0, min(2.5, root.winfo_fpixels("1i") / 96)); global DPI; DPI = big; style.map("TEntry", fieldbackground=[("disabled", "#111a22")], foreground=[("disabled", "#4a5a66")])
+    lab = tk.Canvas(root, bg=BG, bd=0, highlightthickness=0, width=round(920 * big), height=round(600 * big)); lab.grid(row=0, column=0, sticky="nsew"); root.columnconfigure(0, weight=1); root.rowconfigure(0, weight=1); root.minsize(round(760 * big), round(480 * big)); side = ttk.Frame(root, padding=8); side.grid(row=0, column=1, sticky="ns"); status = tk.Label(root, bg="#101820", fg=DIM, anchor="w", padx=8, pady=4, font=("DejaVu Sans", 10)); status.grid(row=1, column=0, columnspan=2, sticky="we")
     def say(t): status.config(text=t)
     row = [0]; B = {}
     def line_(*items):
         f = ttk.Frame(side); f.grid(row=row[0], column=0, sticky="we", pady=2); row[0] += 1
         for k, (name, text, do) in enumerate(items):
             f.columnconfigure(k, weight=1)
-            if do is None: w = ttk.Label(f, text=text, anchor="center", width=9)
+            if do is None: w = ttk.Label(f, text=text, anchor="center", width=12)
             else: w = ttk.Button(f, text=text, command=do, width=8, takefocus=False)
             w.grid(row=0, column=k, sticky="we", padx=1); B[name] = w
     key = lambda c: lambda: link.press(c)
@@ -170,30 +188,39 @@ def window():
         redraw()
     line_(("signal", "Сигнал", lambda: view("signal")), ("spectrum", "Спектр", lambda: view("spectrum")), ("tester", "Тестер", lambda: view("tester")))
     line_(("run", "Пуск", key("_")), ("auto", "Авто", key("a")))
-    line_(("t-", "‹", key("<")), ("time", "", None), ("t+", "›", key(">")))
-    line_(("v-", "‹", key("+")), ("volt", "", None), ("v+", "›", key("-")))
+    line_(("t-", "◀", key("<")), ("time", "", None), ("t+", "▶", key(">")))
+    line_(("v-", "◀", key("+")), ("volt", "", None), ("v+", "▶", key("-")))
     line_(("ac", "AC", key("c")), ("x10", "X1", key("x")))
     line_(("mode", "АВТО", key("r")), ("edge", "Фронт", key("e")))
     line_(("l+", "Ур. ▲", key("H")), ("l-", "Ур. ▼", key("J")), ("p+", "Луч ▲", key("P")), ("p-", "Луч ▼", key("O")))
     line_(("home", "Уровень и луч: сброс", key("h")))
-    gen = ttk.Frame(side); gen.grid(row=row[0], column=0, sticky="we", pady=(12, 2)); row[0] += 1; khz, duty = tk.StringVar(value="1"), tk.StringVar(value="50")
-    ttk.Label(gen, text="Генератор, кГц / %").grid(row=0, column=0, columnspan=3, sticky="w")
-    for c, (v, a, b) in enumerate(((khz, 1, 80), (duty, 0, 100))): ttk.Spinbox(gen, from_=a, to=b, textvariable=v, width=5).grid(row=1, column=c, padx=1)
+    def field(name, text, value, steps):
+        """a number between two large buttons; `steps` = the values they go through, any other one can be typed. The wheel works too"""
+        f = ttk.Frame(side); f.grid(row=row[0], column=0, sticky="we", pady=2); row[0] += 1; f.columnconfigure(0, weight=1); v = tk.StringVar(value=value)
+        def go(up):
+            try: x = float(v.get().replace(",", "."))
+            except ValueError: x = steps[0]
+            k = [q for q in steps if (q > x + 1e-6 if up > 0 else q < x - 1e-6)]; v.set(str((k[0] if up > 0 else k[-1]) if k else steps[-1 if up > 0 else 0]))
+        ttk.Label(f, text=text).grid(row=0, column=0, sticky="w"); e = ttk.Entry(f, textvariable=v, width=6, justify="center", font=("DejaVu Sans", 12)); e.grid(row=0, column=2, sticky="ns")
+        for c, t, up in ((1, "−", -1), (3, "+", 1)): B[name + t] = w = tk.Button(f, text=t, command=lambda up=up: go(up), width=2, font=("DejaVu Sans", 14, "bold"), bg="#24384a", fg=INK, activebackground="#24527a", activeforeground=INK, disabledforeground="#4a5a66", bd=0, highlightthickness=0, repeatdelay=400, repeatinterval=90, takefocus=False); w.grid(row=0, column=c, padx=2)
+        for w in (f, e): w.bind("<Button-4>", lambda _: go(1)); w.bind("<Button-5>", lambda _: go(-1)); w.bind("<MouseWheel>", lambda q: go(1 if q.delta > 0 else -1))
+        e.bind("<Return>", lambda _: root.focus_set()); B[name] = e; return v
+    def title(t): ttk.Label(side, text=t, font=("DejaVu Sans", 11, "bold")).grid(row=row[0], column=0, sticky="w", pady=(14, 2)); row[0] += 1
+    title("Генератор (меандр)"); khz = field("khz", "Частота, кГц", "1", list(range(1, 81))); duty = field("duty", "Заполнение, %", "50", list(range(0, 101, 5)))
     def gen_set():
         try: a, b = int(khz.get()), int(duty.get())
         except ValueError: return say("Генератор: нужны целые числа")
         if 1 <= a <= 80 and 0 <= b <= 100: link.call(lambda s: pc.block(s, f"g {a} {b}", b"g")); say(f"Генератор: {a} кГц, {b} %")
         else: say("Генератор: от 1 до 80 кГц, от 0 до 100 %")
-    ttk.Button(gen, text="Задать", command=gen_set, width=7, takefocus=False).grid(row=1, column=2, padx=1)
-    rec = ttk.Frame(side); rec.grid(row=row[0], column=0, sticky="we", pady=(12, 2)); row[0] += 1; sec, rate = tk.StringVar(value="10"), tk.StringVar(value="140")
-    ttk.Label(rec, text="Запись без пропусков, с / кГц").grid(row=0, column=0, columnspan=3, sticky="w")
-    for c, (v, a, b) in enumerate(((sec, 1, 3600), (rate, 36, 530))): ttk.Spinbox(rec, from_=a, to=b, textvariable=v, width=5).grid(row=1, column=c, padx=1)
+    line_(("gen", "Включить", gen_set))
+    title("Запись без пропусков"); sec = field("sec", "Длительность, с", "10", [1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600]); rate = field("rate", "Отсчётов, тыс./с", "142", sorted({int(r[0] / 1000) for r in pc.RATES if 36e3 < r[0] < 540e3}))
     def name(ext): os.makedirs(out, exist_ok=True); return f"{out}/{time.strftime('%Y%m%d-%H%M%S')}.{ext}"
     def record():
         if st["rec"]: link.stop_rec = True; return
-        try: a, b = float(sec.get()), int(rate.get())
+        try: a, b = float(sec.get().replace(",", ".")), int(rate.get())
         except ValueError: return say("Запись: нужны числа")
-        bits = 16 if b <= 220 else 8; st["rec"] = True; link.stop_rec = False; B2.config(text="Стоп"); path = name("wav")
+        if not (0 < a <= 3600 and 36 <= b <= 540): return say("Запись: от 1 до 3600 с, от 36 до 540 тысяч отсчётов в секунду")
+        bits = 16 if b <= 220 else 8; b += 1; st["rec"] = True; link.stop_rec = False; B2.config(text="Стоп"); path = name("wav")
         def work(s):
             try:
                 r, err, d, z, k = pc.stream(s, a, b, bits, lambda p: link.got.qsize() < 20 and link.got.put(("say", f"Запись: {p * 100:.0f} %")), lambda: link.stop_rec)
@@ -201,7 +228,7 @@ def window():
                 link.got.put(("rec", f"{path}: {len(v) / r:.2f} с, {r / 1000:.1f} кГц, {bits} бит" + ("" if err in (0, 2) else f", ОСТАНОВЛЕНО: {pc.ERRORS.get(err, err)}")))
             except pc.Lost as e: link.got.put(("rec", f"Запись не вышла: {e}")); raise
         link.call(work)
-    B2 = ttk.Button(rec, text="Запись", command=record, width=7, takefocus=False); B2.grid(row=1, column=2, padx=1)
+    line_(("rec", "Запись", record)); B2 = B["rec"]
     def picture():
         if st["im"]: p = name("png"); st["im"].save(p); say(p)
     def table():
@@ -211,18 +238,19 @@ def window():
         def work(s): s.timeout = 10; f, d = pc.block(s, "z", b"z"); s.timeout = 2; link.got.put(("say", "Калибровка не вышла: снимите щуп с сигнала" if f[3] else "Калибровка нуля: готово"))
         say("Калибровка нуля..."); link.call(work)
     line_(("png", "Картинка", picture), ("csv", "Таблица", table)); line_(("zero", "Калибровка нуля (щуп снят)", zero))
+    def show(im): st["im"] = im; lab.img = ImageTk.PhotoImage(im); lab.delete("all"); lab.create_image(0, 0, anchor="nw", image=lab.img)
     def redraw():
         v, dat = st["view"], st["data"]
         try: im = tester(pg) if v == "tester" else None if not dat else (scope if v == "signal" else spectrum)(*dat, st["cursor"])
         except (ValueError, ZeroDivisionError, pc.Lost) as e: return say(f"Рисование: {e}")
-        if im: st["im"] = im; lab.img = ImageTk.PhotoImage(im); lab.config(image=lab.img)
+        if im: show(im)
     def tick():
         new = False
         try:
             while True:
                 k, *a = link.got.get_nowait()
                 if k == "data":
-                    i = a[0]; new = True; st["data"] = a; st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с")); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В"))
+                    i = a[0]; new = True; st["data"] = a; st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с") + "/дел"); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В") + "/дел")
                     B["ac"].config(text="AC" if i["ac"] else "DC"); B["x10"].config(text="X10" if i["x10"] else "X1"); B["mode"].config(text=MODE[i["tmode"] % 3]); B["edge"].config(text="Спад" if i["fall"] else "Фронт")
                     if i["mode"] == st["want"]: st["want"] = None
                     if st["want"] is None:
@@ -230,7 +258,9 @@ def window():
                         elif i["mode"] and (i["mode"] == 2) != (st["view"] == "tester"): st["view"] = "tester" if i["mode"] == 2 else "signal"                            # changed on the device
                     dt = time.time() - st["t"]
                     if dt > 2: root.title(f"DSO-TC2: {st['n'] / dt:.0f} снимков/с" + (f", аккумулятор {i['bat'] / 1000:.2f} В" if i["bat"] else "") + (", ждёт запуска" if i["waiting"] else "")); st["n"], st["t"] = 0, time.time()
-                elif k == "link": st["first"] = True; say(a[0].split(" resets")[0])
+                elif k == "link":
+                    st["first"] = True; st["off"], t = missing(a[0]); say(t or a[0].split(" resets")[0])
+                    for n, w in B.items(): w.config(state="disabled" if n.rstrip("−+") in st["off"] or n in st["off"] or "rec" in st["off"] and n.rstrip("−+") in ("sec", "rate") else "normal")
                 elif k == "page": pg.draw(a[0]); new = True; say("  ".join(pc.texts(a[0]))[:150])
                 elif k == "lost": root.title("DSO-TC2: нет связи"); say(f"Нет связи: {a[0]}"); st["rec"] = False; B2.config(text="Запись")
                 elif k == "rec": st["rec"] = False; B2.config(text="Запись"); say(a[0])
@@ -240,15 +270,18 @@ def window():
         if new: redraw()
         root.after(15, tick)
     def press(e):
-        if isinstance(e.widget, ttk.Spinbox) or str(e.widget).endswith("spinbox"): return
+        if str(e.widget).endswith("entry") and e.keysym not in ("Escape",): return
         k = e.keysym.lower(); m = {"left": "<", "right": ">", "up": "+", "down": "-", "space": "_", "a": "a", "cyrillic_ef": "a", "c": "c", "cyrillic_es": "c", "x": "x", "cyrillic_che": "x", "t": "r", "cyrillic_ie": "r", "e": "e", "cyrillic_u": "e", "prior": "H", "next": "J"}
         if k == "escape": root.destroy()
         elif k in ("s", "cyrillic_yeru"): picture()
-        elif k in m: link.press(m[k])
+        elif k in m and not (m[k] == "a" and "auto" in st["off"] or m[k] == "r" and "mode" in st["off"]): link.press(m[k])
     def move(e): st["cursor"] = (e.x, e.y); st["data"] and st["view"] != "tester" and redraw()
     def leave(e): st["cursor"] = None
     lab.bind("<Motion>", move); lab.bind("<Leave>", leave); root.bind("<Key>", press); lab.bind("<Button-1>", lambda e: root.focus_set())
-    im, d = base(); d.text((W / 2, H / 2), "Подключите прибор кабелем USB", DIM, FB, anchor="mm"); lab.img = ImageTk.PhotoImage(im); lab.config(image=lab.img)
+    def hint(): im, d = base(); d.text((W / 2, H / 2), "Подключите прибор кабелем USB", DIM, FB, anchor="mm"); show(im); st["im"] = None
+    def sized(e):
+        if (e.width, e.height) != (W, H): size(e.width, e.height); redraw() if st["data"] else hint()
+    lab.bind("<Configure>", sized); size(round(920 * big), round(600 * big)); hint()
     link.start(); tick(); root.mainloop(); link.end = True
 
 
@@ -271,6 +304,10 @@ def selftest():
     assert abs(q[:, 0].min() - top) < 5 and abs(q[:, 1].min() - LEFT) < 3 and abs(q[:, 1].max() - (W - RIGHT)) < 3, (q.min(0), q.max(0), top)
     for a in (fake(tb=5), fake(tb=20000), fake(n=2), fake(n=0), fake(mv=10), fake(x10=1, pos=300), rolled()):
         for c in (None, (300, 200), (0, 0)): scope(*a, c); spectrum(*a, c)
+    for w, h in ((480, 300), (1840, 1200), (2600, 900), (920, 560)):   # any window: inside the picture, nothing outside the plot, the waiting state is written
+        size(w, h); im = scope(*fake(waiting=1)); q = yellow(im); assert im.size == (W, H) == (w, h) and q[:, 0].min() >= TOP and q[:, 0].max() <= H - BOTTOM and q[:, 1].min() >= LEFT - 2 and q[:, 1].max() <= W - RIGHT + 2
+        assert np.argwhere((np.asarray(im)[TOP:TOP + z(30), LEFT:LEFT + z(160)] == (255, 140, 0)).all(2)).size > 20; spectrum(*fake(), (w // 2, h // 2)); scope(*rolled()); assert tester(pc.Page()).size == (w, h)
+    assert missing("DSO-TC2 0.2 ch32 flash mhz=72") == (set(), ""); off, t = missing("DSO-TC2 0.2 ch32 ram4 nmax=456"); assert "rec" in off and "auto" in off and "mode" not in off and "signal" not in off and "записи" in t; assert "rec" not in missing("DSO-TC2 0.2 ch32 ram8 nmax=900")[0]
     class Port:                                                       # link lost, found again, the keys arrive
         timeout, log, dead = 2, [], [1]
         def write(self, b):

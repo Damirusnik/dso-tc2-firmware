@@ -4,7 +4,9 @@
 #ifndef PART
 #define FLASH
 #endif
+#ifndef NAME
 #define NAME "0.2 ch32 sim"
+#endif
 #include "main.c"
 #include <ucontext.h>
 static const char *dir; static uint64_t wake; static ucontext_t fw, sc; static char stack_[1 << 20];
@@ -31,7 +33,7 @@ static void script(void)
     ulogn = 0; KEY(DOWN, 120); WAIT(150); SIM_CHECK(menu_sel == 1 && f_menu == 0 && logged("16 0F 16 38 16 0F 16 38"), "menu %d %d", menu_sel, f_menu);
     KEY(UP, 120); WAIT(150); SIM_CHECK(menu_sel == 0 && f_menu == 1 && logged("16 10 17 38"), "menu %d %d", menu_sel, f_menu);
 #endif
-#if FULL
+#if PART == 7
     ulogn = 0; KEY(OK_, 120); WAIT(300); SIM_CHECK(mode == M_SCOPE && f_mode == 1 && !tester_line() && logged("15 10 16 38 15 10 16 38 15 10 16 38 15 10 16 38 15 10 16 38"), "scope %d %d", mode, f_mode);
 #endif
 #if HAS_SCOPE
@@ -53,9 +55,9 @@ static void script(void)
     sg.pp = 3300; u.vd = 6; u.tb = 5; u.sel = 0; g.n = 0; WAIT(100);
     KEY(UP, 150); WAIT(100); SIM_CHECK(u.tb == 6, "UP: %d", u.tb);
     KEY(DOWN, 1200); WAIT(100); SIM_CHECK(u.tb == 0, "DOWN held: %d", u.tb);
-    KEY(OK_, 150); WAIT(50); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == 1 && u.vd == 5 && f_range == 5, "OK, DOWN: %d %d", u.sel, u.vd);
+    KEY(OK_, 150); WAIT(50); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_POS && u.pos == 25, "OK, DOWN: %d %d", u.sel, u.pos); u.pos = 0; KEY(OK_, 150); WAIT(50); KEY(DOWN, 150); WAIT(150); SIM_CHECK(u.sel == T_VOLT && u.vd == 5 && f_range == 5, "OK, OK, DOWN: %d %d", u.sel, u.vd); u.sel = T_VOLT;
     KEY(TEST, 150); WAIT(100); SIM_CHECK(!u.run, "TEST"); f = cap_seq; WAIT(300); SIM_CHECK(f == cap_seq, "captures while stopped"); KEY(TEST, 150); WAIT(200); SIM_CHECK(u.run && cap_seq > f, "TEST again");
-#if FULL
+#if PART == 7
     KEY(TEST, 1000); WAIT(100); SIM_CHECK(u.layout == BIG && u.run, "TEST long: %d", u.layout); u.layout = PANEL;
 #endif
 #if HAS_AUTO
@@ -84,6 +86,9 @@ static void script(void)
     SIM_CHECK(n >= 4 && n <= 5 && m.trig > (int)g.n / 3 && m.trig < (int)g.n * 2 / 3 && abs(g.s[m.trig] - g.zero - 150) < 160, "NORMAL: %u events in 4.3 s, trigger at %d of %u", n, m.trig, g.n); WAIT(300); { int hit = 0; for (int y = 20; y < 100; y++) for (int x = 60; x < 200; x++) hit += lcd[y][x] == palette[6]; SIM_CHECK(u.waiting && hit > 30, "the last event is gone from the screen: %d dots", hit); } shot(dir, "normal");
     u.mode = SINGLE; WAIT(1500); SIM_CHECK(!u.run && m.trig > 0, "SINGLE: run %d", u.run); WAIT(1300 - now / MS % 1000); /* between two pulses */ KEY(TEST, 100); WAIT(200); SIM_CHECK(u.run && u.waiting, "SINGLE waits: %d %d", u.run, u.waiting); shot(dir, "waiting");
     u.fall = 1; u.run = 1; WAIT(1500); SIM_CHECK(!u.run && m.trig > 2 && g.s[m.trig - 2] > g.s[m.trig + 2], "falling edge");
+    /* the signal goes while the computer asks for data all the time: it waits all the same, and the picture comes back with the signal */
+    sg.kind = 1; sg.hz = 1000; u.fall = 0; u.mode = NORMAL; u.run = 1; u.level_auto = 1; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(!u.waiting, "signal there, but waiting");
+    sg.pp = 0; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(u.waiting, "signal gone, window open: not waiting"); sg.pp = 3000; for (i = 0; i < 15; i++) { ask("d"); WAIT(20); answer('d'); } SIM_CHECK(!u.waiting, "signal back, still waiting");
     /* back to the automatic level from one that is out of reach */
     sg.kind = 1; sg.hz = 1000; u.fall = 0; u.mode = AUTO; u.run = 1; u.level_auto = 1; WAIT(300); u.mode = NORMAL; ask("d HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"); WAIT(400); f = cap_seq; WAIT(300); SIM_CHECK(u.waiting && cap_seq == f && m.level > m.hi, "level out of reach: %d %u", u.waiting, cap_seq - f);
     ask("d h"); WAIT(400); SIM_CHECK(!u.waiting && cap_seq > f + 2 && abs(m.level - (m.hi + m.lo) / 2) < 12, "automatic level again: waiting %d, %u events, level %d", u.waiting, cap_seq - f, m.level);
@@ -102,16 +107,16 @@ static void script(void)
     ask("d >+"); WAIT(300); h = answer('d'); q = (void *)(h + 1); SIM_CHECK(u.tb == 6 && u.vd == 5, "keys from the computer: %d %d", u.tb, u.vd); ask("d"); WAIT(100); h = answer('d'); q = (void *)(h + 1); SIM_CHECK(q->n == g.n && q->mv_div == 500 && q->tb_us == 500 && q->mode == M_SCOPE && near2(q->freq_hz, 1000, .01), "data: %u samples, %u Hz", q->n, q->freq_hz);
     ask("s"); WAIT(300); h = answer('s'); SIM_CHECK(h->n == 19216, "screen");
     { const u8 *p = (u8 *)(h + 1) + 32; const u16 *pal = (u16 *)(h + 1); int d = 0; if (gotn > 38400) for (int y = 0; y < HT; y++) for (int x = 0; x < W; x++) d += pal[x & 1 ? p[(y * W + x) / 2] & 15 : p[(y * W + x) / 2] >> 4] == lcd[y][x]; SIM_CHECK(d > W * HT * .8, "screen on USB and on the display differ: %d", d); }
-#if FULL
+#if HAS_STREAM
     ask("w 6 2 16 200"); WAIT(1500); h = (void *)got; SIM_CHECK(gotn == 2 * sizeof *h + 200 * 64 && h->magic[3] == 'w' && h->cycles == 84 * 6, "stream: %u bytes", gotn);
     h = (void *)(got + gotn - sizeof *h); SIM_CHECK(h->magic[3] == 'e' && h->n == 200 && !h->err, "end of the stream: %u blocks, error %u", h->n, h->err);
 #endif
 #if PART != 4
     ask("p 9000"); WAIT(200); h = answer('p'); { const u16 *b = (u16 *)(h + 1); int d = 0; for (u32 k = 0; k < h->n; k++) d += b[k] != (u16)(k * 40503u >> 3); SIM_CHECK(!d && h->n == 4500, "pattern: %d wrong", d); }
 #endif
-    ask("i"); WAIT(100); SIM_CHECK(gotn > 80 && !memcmp(got, "DSO-TC2 0.2", 11) && got[gotn - 1] == '\n', "text");
+    ask("i"); WAIT(100); SIM_CHECK(gotn > (PART == 7 ? 80 : 20) && !memcmp(got, "DSO-TC2 0.2", 11) && got[gotn - 1] == '\n', "text");
 #endif
-#if FULL
+#if PART == 7
     /* settings survive a restart */
     u.tb = 8; u.vd = 4; u.x10 = 1; gen.khz = 33; KEY(OK_, 100); WAIT(2600); SIM_CHECK(last_rec() >= 0, "nothing saved"); u.tb = 2; u.vd = 2; u.x10 = 0; gen.khz = 5; load(); SIM_CHECK(u.tb == 8 && u.vd == 4 && u.x10 && gen.khz == 33 && abs(zero[3] - ZERO - zero_err[3]) <= 1, "loaded: %d %d %d %d", u.tb, u.vd, u.x10, gen.khz);
     for (i = 0; i < 40; i++) { u.tb = i % 9; save(); u.tb = 3; load(); SIM_CHECK(u.tb == i % 9, "save %d: %d", i, u.tb); }
@@ -129,7 +134,7 @@ static void script(void)
       for (i = 0; i < 9; i++) { f = S.pages; page_send(more[i]); WAIT(200); char t[20]; SIM_CHECK(S.pages == f + 1 && !S.page_err, "%s: %u pages, %u errors", more[i], S.pages - f, S.page_err); snprintf(t, sizeof t, "page%d", i); shot(dir, t); } }
     spin = 700; spik = 0; spi_t0 = now; f = S.pages; WAIT(300); SIM_CHECK(S.pages == f + 1 && S.page_err >= 1, "broken-off page"); page_send("parts/002.bin"); WAIT(200); SIM_CHECK(S.pages == f + 2 && spi_lost == 0, "page after a broken one");
     ask("d"); WAIT(50); { const struct info *z = (void *)(answer('d') + 1); SIM_CHECK(z->mode == M_TESTER && z->n == 0, "data in the tester"); }
-#if FULL
+#if PART == 7
     ulogn = 0; ask("o 1"); WAIT(300); answer('o'); SIM_CHECK(mode == M_TESTER && !ulogn, "the tester is left only with POWER: %d, %u bytes", mode, ulogn);
 #endif
 #endif

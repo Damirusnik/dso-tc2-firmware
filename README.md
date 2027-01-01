@@ -24,7 +24,7 @@ pages of the component tester, start from flash.
 copy. The flash build is meant for a separate CH32F103C8T6.
 
     make -C ch32                        # builds, and runs the tests and the simulator of the device
-    python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep
+    python ch32/ch32.py check           # trial in RAM over ST-Link: 1 scope, 2 menu and tester, 4 trigger modes and slow sweep, 8 recording
     python ch32/ch32.py run 1
     python ch32/app.py                  # window on the computer: signal, spectrum, tester, recording
     python ch32/pc.py --help            # the same from the command line

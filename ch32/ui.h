@@ -11,7 +11,7 @@ enum { W = 320, HT = 240 };
 #define HSHIFT 2                                   /* level histogram: one bin holds 1 << HSHIFT codes, 2 bytes per bin */
 #endif
 enum { LINE, PANEL, BIG, LAYOUTS };                /* where the readings go: one line, a panel on the right, large on top */
-enum { T_TIME, T_VOLT, T_LEVEL, T_POS, T_COUP, T_PROBE, T_EDGE, T_MODE, ITEMS };           /* what UP and DOWN change, OK takes the next one */
+enum { T_TIME, T_POS, T_VOLT, T_COUP, T_PROBE, T_MODE, T_EDGE, T_LEVEL, ITEMS };           /* what UP and DOWN change, OK takes the next one: around the screen, from the top over the left */
 enum { AUTO, NORMAL, SINGLE, MODES };
 enum { ZERO = 1792, GAIN = 100 };                  /* ADC code of 0 V, codes per division: the same in every range of the DSO-TC2 */
 struct ui {

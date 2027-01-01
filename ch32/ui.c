@@ -62,7 +62,7 @@ void ui_value(char *o, u32 v, const char *const unit[4])
     if (d) { *o++ = ','; if (d == 2) *o++ = '0' + v % p / 10; *o++ = '0' + v % 10; }
     *o++ = ' '; cat(o, unit[u]);
 }
-static void signed_value(char *o, s64 v, const char *const unit[4]) { if (v < 0) { *o++ = '-'; v = -v; } ui_value(o, v > 0xFFFFFFFF ? 0xFFFFFFFF : (u32)v, unit); }
+static void signed_value(char *o, s64 v, const char *const unit[4]) { if (!v) { *o++ = '0'; *o++ = ' '; cat(o, unit[2]); return; } if (v < 0) { *o++ = '-'; v = -v; } ui_value(o, v > 0xFFFFFFFF ? 0xFFFFFFFF : (u32)v, unit); }
 static const char *const HZ[4] = { "Гц", "кГц", "МГц", "ГГц" }, *const UV[4] = { "мкВ", "мВ", "В", "кВ" },
     *const US[4] = { "мкс", "мс", "с", "" }, *const NS[4] = { "нс", "мкс", "мс", "с" };
 
@@ -97,7 +97,7 @@ void ui_defaults(struct ui *u)
     u->run = 1; u->tb = 5; u->vd = 6; u->layout = PANEL; u->ac = 1; u->level_auto = 1;
 }
 u32 ui_tb_us(const struct ui *u) { return tbs[u->tb]; }
-#if defined PART && !(PART & 4)
+#if defined PART && !(PART & 4)                     /* no slow settings */
 int ui_tb_last(void) { return ROLL - 1; }
 #else
 int ui_tb_last(void) { return N(tbs) - 1; }
@@ -274,7 +274,15 @@ static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
     y = ypos(u, g, 0); for (int i = 0; i < 5; i++) box(PX, y - 4 + i, i + 1, 1, INFO), box(PX, y + 4 - i, i + 1, 1, INFO);         /* 0 V */
     for (int x = PX; x < right; x++) if (gap0 < 0 || (x - PX + PW - gap0) % PW >= 6) for (y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
     if (shown >= 0) for (int i = 0; i < 6; i++) box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG);
-    if (!ui_rolls(u)) { y = ypos(u, g, m->level * 16); for (int i = 0; i < 6; i++) box(right - 1 - i, y - i, 1, 2 * i + 1, TRIG); }
+    if (!ui_rolls(u)) {
+        y = ypos(u, g, m->level * 16); if (u->sel == T_LEVEL) box(right - 10, y - 8, 10, 17, SEL);
+        for (int i = 0; i < 6; i++) box(right - 1 - i, y - i, 1, 2 * i + 1, u->sel == T_LEVEL ? WHITE : TRIG);
+    }
+    if (u->sel == T_POS) {                           /* the arrow of 0 V is the chosen item: with its distance from the middle, over the trace */
+        char t[16]; signed_value(t, ui_uv(u, g, -u->pos * 16), UV); y = clamp(ypos(u, g, 0), PY + 8, bot - 9);
+        box(PX, y - 8, 8 * len(t) + 14, 17, SEL); for (int i = 0; i < 6; i++) box(PX + 1 + i, y - 5 + i, 1, 11 - 2 * i, WHITE);
+        text(PX + 10, y - 7, t, WHITE);
+    }
 }
 
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
@@ -286,10 +294,7 @@ void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
 
     box(0, 0, W, BARH - 1, BAR);
     text(4, 2, !u->run ? "СТОП" : u->waiting ? "ЖДУ" : "ПУСК", !u->run ? STOP : u->waiting ? TRIG : OK);
-    ui_value(t, tbs[u->tb], US); x = item(u, T_TIME, MIDX - 4 * len(t) - 4, 2, t, WHITE);
-    if (u->pos || u->sel == T_POS) {
-        signed_value(t, ui_uv(u, g, u->pos * 16), UV); x = item(u, T_POS, x + 8, 2, t, INFO);
-    }
+    ui_value(t, tbs[u->tb], US); item(u, T_TIME, MIDX - 4 * len(t) - 4, 2, t, WHITE);
     if (!ONLY_PANEL) battery(u->bat_mv, u->charging);
 
     if (!ONLY_PANEL && u->layout == LINE) {                                                        /* readings over the lowest row of the plot */
