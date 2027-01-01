@@ -19,7 +19,7 @@ static u8 get(void) { while (!(UCSR0A & 1 << RXC0)); return UDR0; }
 static void put(u8 c) { while (!(UCSR0A & 1 << UDRE0)); UDR0 = c; }
 #endif
 
-/* the data line changes only while the clock is held low. On the device: no error in 13000 transfers, but 2 to 3 % fail while another SWD probe works on wires next to these */
+/* the data line changes only while the clock is held low. On the device a transfer still fails now and then, and 2 to 3 % do while another SWD probe works on wires next to these: nano.py repeats */
 static void wr(u8 b) { CK_LOW(); if (b) D_HIGH(); else D_LOW(); HALF(); CK_HIGH(); HALF(); }
 static u8 rd(void) { CK_LOW(); HALF(); u8 b = D_IN(); CK_HIGH(); HALF(); return b; }
 static void bits(u32 v, u8 n) { while (n--) { wr(v & 1); v >>= 1; } }
