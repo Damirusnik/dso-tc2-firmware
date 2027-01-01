@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 RAM, TOP, MAGIC = 0x20000000, 0x20005000, 0x43483332
 A, B, C, RCC, DMA, TIM1, ADC = 0x40010800, 0x40010C00, 0x40011000, 0x40021000, 0x40020000, 0x40012C00, 0x40012400
 QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sampling and transfers, stopped before loading
-NAMES = "magic mhz frames key keys n rate err frame_us draw_us freq vpp code".split()
+NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code "
+         "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort").split()
 
 
 def symbols():

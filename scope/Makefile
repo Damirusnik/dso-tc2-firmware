@@ -4,10 +4,10 @@ CH32 = $(subst -mcpu=cortex-m4,-mcpu=cortex-m3,$(CFLAGS)) -Os -DSTRIP=16 -DHSHIF
 all: build/flash.bin build/ram.bin build/ch32ram.bin test
 build/font.h: font.py
 	mkdir -p build && python3 font.py > $@
-build/%.elf: main.c ui.c ui.h %.ld build/font.h
+build/%.elf: main.c usb.h ui.c ui.h %.ld build/font.h
 	$(CC) $(CFLAGS) -nostdlib -Wl,-T,$*.ld main.c ui.c -lgcc -o $@
 	arm-none-eabi-size $@
-build/ch32ram.elf: ch32.c ui.c ui.h ch32ram.ld build/font.h
+build/ch32ram.elf: ch32.c usb.h ui.c ui.h ch32ram.ld build/font.h
 	$(CC) $(CH32) -nostdlib -Wl,-T,ch32ram.ld ch32.c ui.c -lgcc -o $@
 	arm-none-eabi-size $@
 build/%.bin: build/%.elf

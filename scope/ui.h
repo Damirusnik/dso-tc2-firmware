@@ -23,7 +23,7 @@ extern const uint16_t palette[16];                 /* RGB565 */
 void ui_defaults(struct ui *u);
 int ui_key(struct ui *u, char k);                  /* '<' '>' time, '-' '+' volts, ' ' run/stop, 'm' next item, 'l' layout; 1 = known key */
 uint32_t ui_span_us(const struct ui *u);           /* time across the screen */
-void measure(const struct sig *g, struct meas *m);
+void measure(const struct sig *g, struct meas *m); /* overwrites fb */
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m);
 void ui_value(char *o, uint32_t v, const char *const unit[4]);      /* three digits, unit[0] for v < 1000, unit[1] above and so on */
 int ui_battery(int mv);                            /* percent, rough Li-ion curve */

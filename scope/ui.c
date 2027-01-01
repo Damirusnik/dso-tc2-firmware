@@ -2,7 +2,7 @@
 #include "font.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef uint64_t u64;
 
-uint8_t fb[W * STRIP / 2]; int ui_top;
+uint8_t fb[W * STRIP / 2] __attribute__((aligned(4))); int ui_top;
 enum { BLACK, GRID, AXIS, BAR, GREY, WHITE, TRACE, TRIG, OK, STOP, INFO, SEL };
 #define C(r, g, b) ((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3)
 const u16 palette[16] = { C(0, 0, 0), C(40, 52, 60), C(80, 100, 112), C(16, 40, 64), C(150, 165, 175), C(255, 255, 255),
@@ -106,7 +106,12 @@ int ui_key(struct ui *u, char k)
 /* Low and high levels leave out the outer 1 % of the samples on each side: single spikes used to hide most edges of a real signal.
    Level is half way between them, a crossing counts only after the signal went a quarter of the swing below it. */
 enum { BINS = 4096 >> HSHIFT };
+#if 160 * STRIP >= 8192 >> HSHIFT
+typedef u16 __attribute__((may_alias)) bin;
+#define hist ((bin *)fb)                           /* measure() runs between two pictures, when fb is free */
+#else
 static u16 hist[BINS];
+#endif
 /* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
 static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
 static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
