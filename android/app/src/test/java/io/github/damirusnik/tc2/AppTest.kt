@@ -92,7 +92,7 @@ assertTrue(c.info.trig > 0)
     private fun assertEquals(a: Int, b: Int, d: Int) = assertTrue("$a, not $b", abs(a - b) <= d)
 
     @Test @Config(qualifiers = "w411dp-h891dp-420dpi") fun screens() {
-        assumeTrue(SimPipe.SIM.exists()); val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); val ui = Shadows.shadowOf(android.os.Looper.getMainLooper()); val root = { (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0) }
+        assumeTrue(SimPipe.SIM.exists()); val life = Robolectric.buildActivity(MainActivity::class.java).setup(); val a = life.get(); val ui = Shadows.shadowOf(android.os.Looper.getMainLooper()); val root = { (a.findViewById<android.view.ViewGroup>(android.R.id.content)).getChildAt(0) }
         fun wait(ms: Int) { val e = System.nanoTime() + ms * 1_000_000L; while (System.nanoTime() < e) { ui.idle(); Thread.sleep(5) } }
         fun press(t: String) {
             fun find(v: View): View? = if (v is android.widget.TextView && v.text == t && v.hasOnClickListeners()) v else if (v is android.view.ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) } else null
@@ -100,6 +100,6 @@ assertTrue(c.info.trig > 0)
         }
         shot(root(), 1080, 2200, "0-no-cable"); a.work { SimPipe() }; wait(3500); shot(root(), 1080, 2200, "1-signal"); press("Спектр"); wait(300); shot(root(), 1080, 2200, "2-spectrum")
         press("Тестер"); wait(3500); shot(root(), 1080, 2200, "3-tester"); press("Сигнал"); wait(1500); shot(root(), 1080, 2200, "5-back")
-        a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); assertTrue(a.findViewById<View>(android.R.id.content) != null); a.finish()
+        a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); assertTrue(a.findViewById<View>(android.R.id.content) != null); life.pause().stop().destroy()      // closes the cable, and the simulator with it
     }
 }
