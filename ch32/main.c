@@ -5,7 +5,7 @@
  *             Too small for everything at once: PART=1 scope with ranges, autoset, zero calibration; PART=2 menu and tester;
  *             PART=4 scope with trigger modes and roll. The stream is only in the flash build.
  * Pins: PA1 input; PB0-15 display data, PC13/14/15 DCX/WRX/RDX, PA15 CSX, PA8 display reset; PA9 commands to the MM32 (9600 baud);
- * PA6 mode line to the MM32, high = tester. PA4, PA5, PA7 come from the MM32: a key code in the scope, SPI with the pages in the tester.
+ * PA6 is never driven: the MM32 holds the line low in the scope and lets it go in the tester. PA4, PA5, PA7 come from the MM32: a key code in the scope, SPI with the pages in the tester.
  * Commands over USB, one per line; most answers start with struct hdr. See pc.py.
  *   i            one text line                                  s [keys]   screen: palette, 320x240 dots of 4 bits
  *   d [keys]     struct info, then the samples (roll: two rows per column instead)     c   samples of the last capture
@@ -354,15 +354,14 @@ static void tester_loop(void)
     u32 keep = page_len; spi_arm(); page_len = keep; page_at = 0;
 }
 #endif
-static void mode_line(int tester) { R(GPIOA + 0x10) = tester ? 1u << 6 : 1u << 22; }
 static int exists(int to) { return to > M_ZERO ? 0 : to == M_TESTER ? HAS_TESTER : to == M_SCOPE ? HAS_SCOPE : to == M_MENU ? HAS_TESTER : PART == 7; }
 static void enter(int to)
 {
     if (!exists(to)) return;
     disarm(); roll_stop();
 #if HAS_TESTER
-    if (mode == M_TESTER && to != M_TESTER) { spi_stop(); mm32(6, 1); mode_line(0); wait_ms(20); key_held = key_new = 7; }
-    if (to == M_TESTER) { mm32(6, 0); wait_ms(10); tester_reset(); mode_line(1); enter_t = CYC; wait_ms(100); spi_arm(); page_at = 0; }      /* the MM32 turns the key lines into SPI meanwhile; first page after 0.2 s */
+    if (mode == M_TESTER && to != M_TESTER) { spi_stop(); mm32(6, 1); wait_ms(20); key_held = key_new = 7; }
+    if (to == M_TESTER) { mm32(6, 0); tester_reset(); enter_t = CYC; wait_ms(100); spi_arm(); page_at = 0; }      /* the MM32 turns the key lines into SPI meanwhile; first page after 0.2 s */
 #endif
     if (to == M_SCOPE && mode == M_MENU) mm32(6, 1);
     if (to != M_SCOPE && to != M_GEN) save();
@@ -597,7 +596,7 @@ static void run(void)
     R(GPIOB) = 0x33333333; R(GPIOB + 4) = 0x33333333;
     R(GPIOA + 0x10) = 1u << 15 | 1u << 8; pin(GPIOA, 15, OUT50); pin(GPIOA, 8, OUT2); pin(GPIOA, 1, ANALOG); pin(GPIOA, 2, FLOAT); pin(GPIOA, 3, FLOAT);
 #endif
-    mode_line(0); pin(GPIOA, 6, OUT2); R(GPIOA + 0x10) = 7u << 20 & ~(1u << 22); for (u32 i = 4; i < 8; i++) if (i != 6) pin(GPIOA, i, PULL);      /* pulled down: no key */
+    pin(GPIOA, 6, FLOAT); R(GPIOA + 0x10) = 11u << 20; for (u32 i = 4; i < 8; i++) if (i != 6) pin(GPIOA, i, PULL);      /* pulled down: no key */
     R(UART1 + 0x0C) = 0; R(UART1 + 8) = MHZ * 1000000 / 9600; R(UART1 + 0x0C) = 1u << 13 | 1u << 3; pin(GPIOA, 9, AF50);
     CTRL = 3; delay_us(10); CTRL = 1; delay_us(10); CTRL = 0; STS = 0; BTAB = 0; delay_us(100000);
     if (S.mhz) attach(1);

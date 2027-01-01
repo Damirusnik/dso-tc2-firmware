@@ -21,6 +21,7 @@ static void script(void)
 {
     static int i; static u32 n, f; static const struct hdr *h; static const struct info *q;
     WAIT(300);
+    SIM_CHECK(!(REG(0x40010800) >> 24 & 3), "PA6 is an output: the MM32 drives this line");
     SIM_CHECK(S.mhz == 72 && (lcd_on || !(PART & 2)) && !lcd_bad && mode == (HAS_TESTER ? M_MENU : M_SCOPE), "start: %u MHz, display %d %u, mode %d", S.mhz, lcd_on, lcd_bad, mode);
 #ifdef COLD
     SIM_CHECK(ulogn == 60 && awake == 2 && !memcmp(ulog, "\x10\x41\x15\x10\x49\x38", 6) && f_range == 6 && f_ac == 1 && f_khz == 1 && f_duty == 50, "packet at power-on: %u bytes", ulogn);
@@ -125,6 +126,7 @@ static void script(void)
 #endif
 #endif
     SIM_CHECK(!lcd_bad, "display: %u bad settings", lcd_bad);
+    SIM_CHECK(!(REG(0x40010800) >> 24 & 3), "PA6 is an output: the MM32 drives this line");
     printf("%s, %d failures, %.0f s of device time\n", sim_bad ? "FAILED" : "sim ok", sim_bad, now / 72e6); sim_done = 1; swapcontext(&sc, &fw);
 }
 static int sim_running(void)
