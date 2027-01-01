@@ -1,0 +1,377 @@
+#include "ui.h"
+#include "font.h"
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef uint64_t u64; typedef int64_t s64;
+
+uint8_t fb[W * STRIP / 2] __attribute__((aligned(4))); int ui_top;
+enum { BLACK, GRID, AXIS, BAR, GREY, WHITE, TRACE, TRIG, OK, STOP, INFO, SEL };
+#define C(r, g, b) ((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3)
+const u16 palette[16] = { C(0, 0, 0), C(40, 52, 60), C(80, 100, 112), C(16, 40, 64), C(150, 165, 175), C(255, 255, 255),
+    C(255, 220, 0), C(255, 140, 0), C(60, 220, 90), C(255, 70, 60), C(90, 200, 255), C(24, 90, 200), 0, 0, 0, 0 };
+
+enum { DIV = 32, BARH = 20 };
+static int PX, PY, PW, PH, MID, MIDX;              /* plot area */
+static const u32 tbs[] = { 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000 };      /* us/div */
+enum { ROLL = 12 };                                /* from 50 ms/div on */
+static const u16 vds[] = { 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000 };     /* mV/div, in the order of the range codes */
+#define N(a) (int)(sizeof a / sizeof *a)
+
+static void dot(int x, int y, int c)
+{
+    y -= ui_top;
+    if ((unsigned)x >= W || (unsigned)y >= STRIP) return;
+    u8 *p = &fb[(y * W + x) / 2]; *p = x & 1 ? (*p & 0xF0) | c : (*p & 0x0F) | c << 4;
+}
+static void box(int x, int y, int w, int h, int c)
+{
+    int end = y + h < ui_top + STRIP ? y + h : ui_top + STRIP;
+    if (x < 0) { w += x; x = 0; }
+    if (w > W - x) w = W - x;
+    for (int j = y > ui_top ? y : ui_top; j < end; j++) {
+        int i = x; u8 *p = fb + (j - ui_top) * (W / 2);
+        if (i & 1 && i < x + w) dot(i++, j, c);
+        for (; i + 1 < x + w; i += 2) p[i >> 1] = c * 17;            /* two dots at once */
+        if (i < x + w) dot(i, j, c);
+    }
+}
+const unsigned char *ui_glyph(unsigned char c) { return font[fontmap[c < 32 ? 0 : c - 32]]; }
+static int chars(int x, int y, const char *s, int c, int k)                         /* k = 1 or 2: size */
+{
+    if (y >= ui_top + STRIP || y + 16 * k <= ui_top) { while (*s++) x += 8 * k; return x; }
+    for (; *s; s++, x += 8 * k) {
+        const u8 *g = ui_glyph(*s);
+        for (int j = 0; j < 16; j++) if (g[j]) for (int i = 0; i < 8; i++) if (g[j] & 0x80 >> i) { if (k == 1) dot(x + i, y + j, c); else box(x + 2 * i, y + 2 * j, 2, 2, c); }
+    }
+    return x;
+}
+static int text(int x, int y, const char *s, int c) { return chars(x, y, s, c, 1); }
+static int big(int x, int y, const char *s, int c) { return chars(x, y, s, c, 2); }
+static int len(const char *s) { int n = 0; while (s[n]) n++; return n; }
+static void clear(void) { u32 *p = (void *)fb; for (u32 i = 0; i < sizeof fb / 4; i++) p[i] = 0; }
+
+static char *num(char *o, u32 v) { char t[10]; int n = 0; do t[n++] = '0' + v % 10; while (v /= 10); while (n) *o++ = t[--n]; *o = 0; return o; }
+static void cat(char *o, const char *s) { while ((*o++ = *s++)); }
+void ui_value(char *o, u32 v, const char *const unit[4])
+{
+    int u = 0; u32 d = 0, p = 1;
+    while (v >= 999500 && u < 2) { v = v / 1000 + (v % 1000 >= 500); u++; }
+    if (v >= 1000) {
+        u++;
+        if (v < 9995) { v = (v + 5) / 10; d = 2; p = 100; } else if (v < 99950) { v = (v + 50) / 100; d = 1; p = 10; } else v = (v + 500) / 1000;
+    }
+    o = num(o, v / p);
+    if (d) { *o++ = ','; if (d == 2) *o++ = '0' + v % p / 10; *o++ = '0' + v % 10; }
+    *o++ = ' '; cat(o, unit[u]);
+}
+static void signed_value(char *o, s64 v, const char *const unit[4]) { if (v < 0) { *o++ = '-'; v = -v; } ui_value(o, v > 0xFFFFFFFF ? 0xFFFFFFFF : (u32)v, unit); }
+static const char *const HZ[4] = { "Гц", "кГц", "МГц", "ГГц" }, *const UV[4] = { "мкВ", "мВ", "В", "кВ" },
+    *const US[4] = { "мкс", "мс", "с", "" }, *const NS[4] = { "нс", "мкс", "мс", "с" };
+
+int ui_battery(int mv)
+{
+    static const short t[][2] = { { 3300, 0 }, { 3500, 6 }, { 3600, 14 }, { 3700, 35 }, { 3800, 55 }, { 3900, 70 }, { 4000, 82 }, { 4100, 93 }, { 4180, 100 } };
+    if (mv <= t[0][0]) return 0;
+    for (int i = 1; i < N(t); i++) if (mv < t[i][0]) return t[i - 1][1] + (mv - t[i - 1][0]) * (t[i][1] - t[i - 1][1]) / (t[i][0] - t[i - 1][0]);
+    return 100;
+}
+static void battery(int mv, int charging)                                            /* right end of the top bar */
+{
+    char t[8]; int x = W - 26, p = ui_battery(mv), c = p < 10 ? STOP : p < 30 ? TRIG : OK;
+    box(x, 5, 21, 10, WHITE); box(x + 21, 8, 2, 4, WHITE); box(x + 1, 6, 19, 8, BLACK);
+    if (!mv) { text(x + 7, 2, "?", GREY); return; }
+    box(x + 2, 7, (17 * p + 50) / 100, 6, c);
+    if (charging) for (int i = 0; i < 6; i++) { dot(x + 11 - i / 2, 7 + i, WHITE); dot(x + 12 - i / 2, 7 + i, WHITE); }
+    cat(num(t, p), "%"); text(x - 4 - 8 * len(t), 2, t, c);
+}
+/* a value in a bar; the one the arrow keys change gets a box */
+static int item(const struct ui *u, int id, int x, int y, const char *s, int c)
+{
+    int w = 8 * len(s) + 8;
+    if (u->sel == id) { box(x, y - 1, w, 17, SEL); c = WHITE; }
+    text(x + 4, y, s, c); return x + w;
+}
+
+/* ---------- settings ---------- */
+void ui_defaults(struct ui *u)
+{
+    for (u32 i = 0; i < sizeof *u / sizeof(int); i++) ((int *)u)[i] = 0;
+    u->run = 1; u->tb = 5; u->vd = 6; u->layout = PANEL; u->ac = 1; u->level_auto = 1;
+}
+u32 ui_tb_us(const struct ui *u) { return tbs[u->tb]; }
+#if defined PART && !(PART & 4)
+int ui_tb_last(void) { return ROLL - 1; }
+#else
+int ui_tb_last(void) { return N(tbs) - 1; }
+#endif
+int ui_rolls(const struct ui *u) { return u->tb >= ROLL; }
+#if defined PART && PART != 7                       /* trials in RAM: one layout */
+#define ONLY_PANEL 1
+#else
+#define ONLY_PANEL 0
+#endif
+u32 ui_mv_div(const struct ui *u) { return vds[u->vd]; }
+s64 ui_uv(const struct ui *u, const struct sig *g, int v16) { return (s64)v16 * vds[u->vd] * (u->x10 ? 10000 : 1000) / (g->gain * 16); }
+static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+void ui_adjust(struct ui *u, int up)
+{
+    switch (u->sel) {
+    case T_TIME: u->tb = clamp(u->tb + up, 0, ui_tb_last()); break;
+    case T_VOLT: if (u->run) u->vd = clamp(u->vd + up, 0, N(vds) - 1); break;                      /* stopped: the samples belong to their range */
+    case T_LEVEL: u->level = clamp(u->level + 10 * up, -900, 900); u->level_auto = 0; break;      /* 0.1 division */
+    case T_POS: u->pos = clamp(u->pos - 25 * up, -900, 900); break;                               /* UP moves the trace up */
+    case T_COUP: if (u->run) u->ac = !u->ac; break;
+    case T_PROBE: u->x10 = !u->x10; break;
+    case T_EDGE: u->fall = up < 0; break;
+    case T_MODE: u->mode = (u->mode + MODES + up) % MODES; u->run = 1; break;
+    }
+}
+int ui_key(struct ui *u, char k)
+{
+    static const char set[] = "<>+-cxer", id[] = { T_TIME, T_TIME, T_VOLT, T_VOLT, T_COUP, T_PROBE, T_EDGE, T_MODE }; static const signed char dir[] = { -1, 1, -1, 1, 1, 1, 1, 1 };
+    for (int i = 0; i < 8; i++) if (k == set[i]) {
+        int s = u->sel; u->sel = id[i]; ui_adjust(u, k == 'e' && !u->fall ? -1 : dir[i]); u->sel = s; return 1;
+    }
+    if (k == ' ') u->run = !u->run;
+    else if (k == 'm') u->sel = (u->sel + 1) % ITEMS;
+    else if (k == 'u' || k == 'n') ui_adjust(u, k == 'u' ? 1 : -1);
+    else if (k == 'l') u->layout = ONLY_PANEL ? PANEL : (u->layout + 1) % LAYOUTS;
+    else return 0;
+    return 1;
+}
+
+/* ---------- measuring ----------
+   Low and high levels leave out the outer 1 % of the samples on each side: single spikes used to hide most edges of a real signal.
+   A crossing of a level counts only after the signal went away from it by a part of the swing. */
+enum { BINS = 4096 >> HSHIFT };
+#if 160 * STRIP >= 8192 >> HSHIFT
+typedef u16 __attribute__((may_alias)) bin;
+#define hist ((bin *)fb)                           /* measure() runs between two pictures, when fb is free */
+#else
+static u16 hist[BINS];
+#endif
+/* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
+static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
+static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
+/* edges with hysteresis, falling ones with fall = 1; span = first to last edge in 1/256 sample; uneven = 1024 x variance of the period / its
+   mean squared. */
+enum { EVEN = 60 };                                 /* spread of the period up to about a quarter */
+struct edges { u32 count, uneven; u64 span; s32 trig; };
+static void edges(const struct sig *g, int level, int gap, int filter, int fall, struct edges *e)
+{
+    u64 last = 0, sq = 0; u32 armed = 0, m = fall ? 4095 : 0, mid = g->n / 2; s32 arm;
+    if (fall) level = 4095 - level;
+    arm = level - gap; e->count = 0; e->span = 0; e->trig = -1; e->uneven = 0xFFFFFFFF;
+    for (u32 i = 1, p = g->s[0] ^ m; i + 1 < g->n; i++) {
+        u32 v = (filter ? med(g->s + i) : g->s[i]) ^ m, was = p; p = v;
+        if ((s32)v < arm) armed = 1;
+        else if (armed && (s32)v >= level) {
+            u64 t = (u64)(i - 1) * 256 + ((s32)was < level ? (level - was) * 256 / (v - was) : 0), d = t - last;
+            if (e->count++) { e->span += d; sq += d * d; }
+            last = t; armed = 0;
+            if (e->trig < 0 || near(i, mid) < near(e->trig, mid)) e->trig = i;                /* the edge nearest to the middle */
+        }
+    }
+    if (e->count > 1) { u64 r = (e->count - 1) * sq / ((e->span * e->span >> 10) + 1); e->uneven = r > 1024 ? (u32)(r - 1024) : 0; }
+}
+static u32 root(u64 v) { u64 r = 0; for (u64 b = (u64)1 << 40; b; b >>= 2) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; } return (u32)r; }
+
+void measure(const struct ui *u, const struct sig *g, struct meas *m)
+{
+    u32 lo = 0, hi = BINS - 1, min = 4095, max = 0, cut = g->n / 100, k; s64 sum = 0; u64 sq = 0;
+    *m = (struct meas){ 0, 0, 0, 0, 0, 0, u->level, -1 };
+    if (!g->n || g->n > 65535) return;
+    for (u32 i = 0; i < BINS; i++) hist[i] = 0;
+    for (u32 i = 0; i < g->n; i++) {
+        u32 v = g->s[i] & 4095; s32 d = (s32)v - g->zero;
+        hist[v >> HSHIFT]++; if (v < min) min = v;
+        if (v > max) max = v;
+        sum += d; sq += (u32)(d * d);
+    }
+    for (k = hist[0]; k <= cut; k += hist[++lo]);
+    for (k = hist[BINS - 1]; k <= cut; k += hist[--hi]);
+    lo = (lo << HSHIFT) + ((1 << HSHIFT) >> 1); hi = (hi << HSHIFT) + ((1 << HSHIFT) >> 1);
+    if (hi < lo + 12 && max - min > 40) { lo = min; hi = max; }                      /* pulses shorter than 1 % of the time */
+    int half = (lo + hi) / 2, flat = hi - lo < 12, gap = (hi - lo) / 4;              /* flat: about a tenth of a division, noise */
+    m->lo = (int)lo - g->zero; m->hi = (int)hi - g->zero; m->mean = (int)(sum * 16 / (s64)g->n); m->rms = (int)root(sq * 256 / g->n);
+    if (u->level_auto) m->level = half - g->zero;
+    if (flat && u->level_auto) return;
+    /* twice: every sample as it is, and the median of three against single spikes. The median swallows signals with fewer than about five
+       samples per period: then the plain count is far higher and still even. Uneven periods: no frequency, a wrong number is worse than none */
+    struct edges e[2]; edges(g, half, gap, 0, u->fall, &e[0]); edges(g, half, gap, 1, u->fall, &e[1]);
+    const struct edges *x = &e[e[0].uneven < EVEN && e[0].count * 2 > e[1].count * 3 ? 0 : 1];
+    if (!flat) {
+        for (u32 i = half >> HSHIFT, c = 0; i < BINS; i++) { c += hist[i]; m->duty = (c * 100 + g->n / 2) / g->n; }
+        m->trig = x->trig;
+        if (x->count > 1 && x->uneven < EVEN && x->span) m->freq_hz = (u32)(((u64)g->rate * 256 * (x->count - 1) + x->span / 2) / x->span);
+    }
+    if (!u->level_auto) {                            /* the level of the user: another search, the same filter */
+        struct edges t; edges(g, u->level + g->zero, gap / 2 > 6 ? gap / 2 : 6, x == &e[1], u->fall, &t); m->trig = t.trig;
+    }
+}
+
+/* ---------- plot ---------- */
+static int ypos(const struct ui *u, const struct sig *g, s32 v16)                   /* v16: sample x 16, above 0 V */
+{
+    s32 y = MID - (v16 - u->pos * 16) * DIV / (g->gain * 16);
+    return y < PY ? PY : y > PY + PH - 1 ? PY + PH - 1 : y;
+}
+static u8 lo[W], hi[W]; static s32 shown;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1 */
+static u32 head;                                     /* roll: the column after the newest one, counted from the first of the plot */
+static void trace(const struct ui *u, const struct sig *g, const struct meas *m)        /* once per picture, the strips only copy it */
+{
+    s32 trig = m->trig;
+    for (int x = 0; x < W; x++) lo[x] = 255, hi[x] = 0;
+    if (g->n > 1) {
+        u32 step = (u32)((u64)g->rate * tbs[u->tb] * 65536 / (1000000u * DIV));            /* samples per column, 16.16 */
+        s32 half = (u32)(((u64)step * (PW / 2)) >> 16) + 2;
+        if (trig < half || trig + half >= (s32)g->n) trig = -1;                             /* too close to an end: show the middle, not half a screen */
+        s32 c = trig >= 0 ? trig : (s32)g->n / 2;
+        for (int x = PX; x < PX + PW; x++) {
+            s64 p = ((s64)c << 16) + (s64)(x - MIDX) * step, e = p + step;
+            if (p < 0 || e >> 16 >= (s64)g->n - 1) continue;
+            u32 i = p >> 16, k = e >> 16, f = p >> 12 & 15;
+            s32 a = g->s[i] * (16 - f) + g->s[i + 1] * f, b = a;
+            for (u32 j = i + 1; j <= k; j++) { s32 v = g->s[j] * 16; if (v < a) a = v; if (v > b) b = v; }
+            f = e >> 12 & 15; s32 end = g->s[k] * (16 - f) + g->s[k + 1] * f;              /* the next column starts here */
+            if (end < a) a = end;
+            if (end > b) b = end;
+            lo[x] = ypos(u, g, b - g->zero * 16); hi[x] = ypos(u, g, a - g->zero * 16);     /* larger values are higher up */
+        }
+    }
+    shown = trig;
+}
+static void area(const struct ui *u)
+{
+    PX = 0; PW = u->layout == PANEL ? W - 72 : W; PY = u->layout == BIG ? BARH + 34 : BARH; PH = u->layout == BIG ? 5 * DIV : 6 * DIV;
+    MID = PY + PH / 2; MIDX = PX + PW / 2;
+}
+void ui_roll_clear(void) { head = 0; for (int x = 0; x < W; x++) lo[x] = 255, hi[x] = 0; }
+void ui_roll(const struct ui *u, int a, int b)
+{
+    static const struct sig g = { 0, 0, 0, 0, GAIN };
+    area(u); int x = PX + head % PW, y = (x + 1 - PX) % PW + PX; lo[x] = 255; hi[x] = 0;
+    if (a <= b) { lo[x] = ypos(u, &g, b * 16); hi[x] = ypos(u, &g, a * 16); }
+    lo[y] = 255; hi[y] = 0; head = (head + 1) % PW;                                          /* the gap in front of the newest column */
+}
+
+int ui_roll_rows(const u8 **a, const u8 **b, int *w, int *mid) { *mid = MID; *a = lo + PX; *b = hi + PX; *w = PW; return PW ? head % PW : 0; }
+
+static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
+{
+    int right = PX + PW, bot = PY + PH, last = bot < ui_top + STRIP ? bot : ui_top + STRIP, y;
+    if (ui_rolls(u)) shown = -1; else if (!ui_top && (!u->waiting || !g->n)) trace(u, g, m);       /* waiting: the buffer is being filled again, the last event stays */
+    for (y = MID % DIV + (PY - MID % DIV + DIV - 1) / DIV * DIV; y < bot; y += DIV) if (y >= ui_top && y < last) for (int x = PX; x < right; x += 4) dot(x, y, GRID);
+    for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (y = PY; y < bot; y += 4) dot(x, y, GRID);
+    if (MID >= ui_top && MID < last) for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
+    for (y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
+    y = ypos(u, g, 0); for (int i = 0; i < 5; i++) box(PX, y - 4 + i, i + 1, 1, INFO), box(PX, y + 4 - i, i + 1, 1, INFO);         /* 0 V */
+    for (int x = PX; x < right; x++) for (y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
+    if (shown >= 0) for (int i = 0; i < 6; i++) box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG);
+    if (!ui_rolls(u)) { y = ypos(u, g, m->level * 16); for (int i = 0; i < 6; i++) box(right - 1 - i, y - i, 1, 2 * i + 1, TRIG); }
+}
+
+void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)
+{
+    char t[24], freq[16], vpp[16]; int x, y;
+    area(u); clear(); plot(u, g, m);
+    if (m->freq_hz) ui_value(freq, m->freq_hz, HZ); else cat(freq, "---");
+    signed_value(vpp, ui_uv(u, g, (m->hi - m->lo) * 16), UV);
+
+    box(0, 0, W, BARH - 1, BAR);
+    text(4, 2, !u->run ? "СТОП" : u->waiting ? "ЖДУ" : "ПУСК", !u->run ? STOP : u->waiting ? TRIG : OK);
+    ui_value(t, tbs[u->tb], US); x = item(u, T_TIME, MIDX - 4 * len(t) - 4, 2, t, WHITE);
+    if (u->pos || u->sel == T_POS) {
+        signed_value(t, ui_uv(u, g, u->pos * 16), UV); x = item(u, T_POS, x + 8, 2, t, INFO);
+    }
+    if (!ONLY_PANEL) battery(u->bat_mv, u->charging);
+
+    if (!ONLY_PANEL && u->layout == LINE) {                                                        /* readings over the lowest row of the plot */
+        y = PY + PH - 17; box(0, y, W, 17, BLACK);
+        text(4, y, freq, INFO); x = text(104, y, "Размах ", GREY); text(x, y, vpp, WHITE);
+        signed_value(t, ui_uv(u, g, m->mean), UV); text(text(232, y, "Ср ", GREY), y, t, WHITE);
+    } else if (ONLY_PANEL || u->layout == PANEL) {
+        static const char *const name[5] = { "Частота", "Период", "Размах", "Среднее", "Заполн." };
+        box(PW, PY, 1, PH, AXIS);
+        for (int i = 0; i < 5; i++) {
+            y = PY + 2 + 38 * i; if (y >= ui_top + STRIP || y + 32 <= ui_top) continue;
+            text(PW + 3, y, name[i], GREY);
+            if (i == 0) cat(t, freq); else if (i == 1) { if (m->freq_hz) ui_value(t, 1000000000u / m->freq_hz, NS); else cat(t, "---"); }
+            else if (i == 2) cat(t, vpp); else if (i == 3) signed_value(t, ui_uv(u, g, m->mean), UV); else cat(num(t, m->duty), " %");
+            text(PW + 2, y + 16, t, i ? WHITE : INFO);
+        }
+    } else {
+        big(4, BARH + 1, freq, INFO); big(W - 4 - 16 * len(vpp), BARH + 1, vpp, WHITE);
+    }
+
+    y = PY + PH; box(0, y + 1, W, HT - y - 1, BAR); y += (HT - y - 16) / 2 + 1;
+    signed_value(t, (s64)vds[u->vd] * (u->x10 ? 10000 : 1000), UV); x = item(u, T_VOLT, 2, y, t, TRACE);
+    x = item(u, T_COUP, x, y, u->ac ? "AC" : "DC", GREY);
+    x = item(u, T_PROBE, x, y, u->x10 ? "X10" : "X1", u->x10 ? TRIG : GREY);
+    static const char *const mode[MODES] = { "АВТО", "НОРМ", "ОДИН" };
+    signed_value(t, ui_uv(u, g, m->level * 16), UV); x = W - 8 * len(t) - 10;
+    item(u, T_LEVEL, x, y, t, u->level_auto ? GREY : TRIG);
+    x -= 18; if (u->sel == T_EDGE) box(x, y - 1, 18, 17, SEL);
+    for (int i = 0; i < 6; i++) { int s = u->fall ? 12 - i : i; dot(x + (u->fall ? 9 : 3) + i, y + 12, TRIG); dot(x + 9, y + 12 - s + (u->fall ? 6 : 0) - (u->fall ? 6 - i : 0) * 0, TRIG); dot(x + (u->fall ? 3 : 9) + i, y + 6, TRIG); }
+    item(u, T_MODE, x - 42, y, mode[u->mode], GREY);
+}
+
+/* ---------- autoset: one step per capture ---------- */
+int ui_autoset(struct ui *u, const struct meas *m, int step)
+{
+    int swing = m->hi - m->lo, top = m->hi > -m->lo ? m->hi : -m->lo, need, vd = u->vd;
+    if (!step) { u->run = 1; u->mode = AUTO; u->level_auto = 1; u->level = 0; u->pos = 0; u->vd = N(vds) - 1; u->tb = 7; return 1; }      /* the largest range first, 1 ms/div */
+    if (step > 9) return 0;
+    /* smallest range that shows the swing in 5 divisions and keeps the peaks away from the ends of the converter */
+    u32 mv = (u32)swing * vds[vd] / GAIN, peak = (u32)top * vds[vd] / GAIN;
+    for (need = 0; need < N(vds) - 1 && (mv > 5u * vds[need] || peak > 12u * vds[need]); need++);
+    if (swing < 12 && top < 12) need = vd > 3 ? vd - 3 : 0;                          /* only noise here: look closer */
+    if (need != vd) { u->vd = need; return 1; }
+    if (m->freq_hz) {                               /* about three periods on the screen */
+        u32 want = 3000000000u / m->freq_hz / 8; int tb = 0;                         /* ns per division */
+        while (tb < ROLL - 1 && (u64)tbs[tb] * 1000 < want) tb++;
+        int mid = (m->hi + m->lo) / 2, pos = top > 280 ? mid / 25 * 25 : 0;          /* off the screen: move the middle there */
+        if (tb != u->tb || pos != u->pos) { u->tb = tb; u->pos = pos; return 1; }
+        return 0;
+    }
+    if (swing < 12) { u->tb = 7; u->pos = top > 280 ? m->mean / 16 / 25 * 25 : 0; return 0; }          /* a direct voltage */
+    static const u8 tries[] = { 10, 3, 1, 7 }; int i = 0;                            /* a signal without a frequency: another time/div */
+    while (i < 4 && tries[i] != u->tb) i++;
+    if (i == 3) { u->tb = 10; return 1; }
+    if (i >= 2) { u->tb = 7; return 0; }
+    u->tb = tries[i + 1]; return 1;
+}
+
+#if !defined PART || PART & 2
+/* ---------- menu, generator, notes ---------- */
+static const char *const item_name[MENU_ITEMS] = { "Осциллограф", "Тестер деталей", "Генератор", "Калибровка нуля" };
+static void title(const char *s, int bat_mv, int charging) { box(0, 0, W, BARH - 1, BAR); text(4, 2, s, WHITE); battery(bat_mv, charging); }
+void ui_menu(int sel, int bat_mv, int charging)
+{
+    clear(); title("DSO-TC2", bat_mv, charging);
+    for (int i = 0; i < MENU_ITEMS; i++) {
+        int y = 32 + 44 * i; if (i == sel) box(8, y, W - 16, 40, SEL);
+        big(20, y + 4, item_name[i], i == sel ? WHITE : GREY);
+    }
+    text(20, 216, "ВВЕРХ, ВНИЗ - выбор, OK - вход", AXIS);
+}
+int gen_key(struct gen *g, int up)
+{
+    int *v = g->sel ? &g->duty : &g->khz, was = *v;
+    *v = g->sel ? clamp(*v + up, 0, 100) : clamp(*v + up, 1, 80); return *v != was;
+}
+void ui_gen(const struct gen *g)
+{
+    char t[16]; clear(); title("Генератор, 5 В", 0, 0);
+    for (int i = 0; i < 2; i++) {
+        int y = 32 + 44 * i; if (i == g->sel) box(8, y, W - 16, 40, SEL);
+        text(20, y + 12, i ? "Заполнение" : "Частота", i == g->sel ? WHITE : GREY);
+        cat(num(t, i ? g->duty : g->khz), i ? " %" : " кГц"); big(W - 20 - 16 * len(t), y + 4, t, i == g->sel ? WHITE : TRACE);
+    }
+    for (int p = 0; p < 4; p++) {                                                    /* the wave as it comes out */
+        int x = 24 + 68 * p, w = 68 * g->duty / 100;
+        box(x, 140, w, 2, TRACE); box(x + w, 190, 68 - w, 2, TRACE);
+        if (w > 0 && w < 68) { box(x, 140, 2, 52, TRACE); box(x + w, 140, 2, 52, TRACE); }
+    }
+    text(20, 216, "OK - другая строка, MENU - выход", AXIS);
+}
+void ui_note(const char *head_, const char *a, const char *b) { clear(); title(head_, 0, 0); text(W / 2 - 4 * len(a), 96, a, WHITE); text(W / 2 - 4 * len(b), 120, b, GREY); }
+#endif

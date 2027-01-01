@@ -38,7 +38,7 @@ static const u8 cfg_desc[CFGLEN] = {
     7, 5, 0x82, 3, 8, 0, 255,
     9, 4, 1, 0, 2, 10, 0, 0, 0,
     7, 5, 0x81, 2, 64, 0, 0,  7, 5, 0x01, 2, 64, 0, 0 };
-static const char *const strs[] = { "", "DSO-TC2 project", "DSO-TC2 scope 0.1", "DSO-0001" };
+static const char *const strs[] = { "", "DSO-TC2 project", "DSO-TC2 " NAME, "DSO-0001" };
 
 static u8 pkt[64], coding[7] = { 0x00, 0xC2, 0x01, 0, 0, 0, 8 }, sbuf[64];
 static const u8 *txp; static u32 txn, tx_zlp, newaddr, want_coding;

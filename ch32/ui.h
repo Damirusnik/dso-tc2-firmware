@@ -1,0 +1,51 @@
+/* Screens of the scope, the menu and the generator, 320x240, 16 colours. No hardware access: the same file is built for the chip and
+ * for the computer. The chip has no room for a whole picture, so everything is drawn in strips of STRIP rows, top to bottom. */
+#ifndef UI_H
+#define UI_H
+#include <stdint.h>
+enum { W = 320, HT = 240 };
+#ifndef STRIP
+#define STRIP 16                                   /* rows in fb */
+#endif
+#ifndef HSHIFT
+#define HSHIFT 2                                   /* level histogram: one bin holds 1 << HSHIFT codes, 2 bytes per bin */
+#endif
+enum { LINE, PANEL, BIG, LAYOUTS };                /* where the readings go: one line, a panel on the right, large on top */
+enum { T_TIME, T_VOLT, T_LEVEL, T_POS, T_COUP, T_PROBE, T_EDGE, T_MODE, ITEMS };           /* what UP and DOWN change, OK takes the next one */
+enum { AUTO, NORMAL, SINGLE, MODES };
+enum { ZERO = 1792, GAIN = 100 };                  /* ADC code of 0 V, codes per division: the same in every range of the DSO-TC2 */
+struct ui {
+    int run, tb, vd;                               /* running?, index of time/div, index of volts/div = range code of the MM32 */
+    int sel, layout, ac, x10, fall, mode;          /* chosen item; layout; coupling; probe x10; falling edge; trigger mode */
+    int level, level_auto, pos;                    /* trigger level and the value in the middle of the screen, ADC codes above 0 V */
+    int bat_mv, charging, waiting;                 /* battery, 0 = not known; NORMAL or SINGLE without a trigger yet */
+};
+struct sig { const uint16_t *s; uint32_t n, rate; int zero, gain; };                  /* 12-bit samples, samples per second */
+struct meas { uint32_t freq_hz, duty; int lo, hi, mean, rms, level, trig; };          /* codes above 0 V (mean, rms: x 16), duty in %, sample of the trigger or -1 */
+extern uint8_t fb[W * STRIP / 2];                  /* left dot of each pair in the high half */
+extern int ui_top;                                 /* first row of the strip that the draw functions make */
+extern const uint16_t palette[16];                 /* RGB565 */
+void ui_defaults(struct ui *u);
+void ui_adjust(struct ui *u, int up);              /* UP: 1, DOWN: -1 */
+int ui_key(struct ui *u, char k);                  /* '<' '>' time, '-' '+' volts, ' ' run/stop, 'm' next item, 'u' 'n' up and down, 'l' layout,
+                                                      'c' coupling, 'x' probe, 'e' edge, 'r' trigger mode; 1 = known key */
+uint32_t ui_tb_us(const struct ui *u);             /* time per division */
+int ui_tb_last(void), ui_rolls(const struct ui *u);                                   /* slow settings: the trace moves through the screen */
+uint32_t ui_mv_div(const struct ui *u);            /* input millivolts per division, without the probe */
+int64_t ui_uv(const struct ui *u, const struct sig *g, int codes16);                  /* codes x 16 -> microvolts at the probe tip */
+void measure(const struct ui *u, const struct sig *g, struct meas *m);                /* overwrites fb */
+void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m);
+void ui_roll(const struct ui *u, int lo, int hi);  /* roll: one more column, codes above 0 V, lo > hi = gap */
+void ui_roll_clear(void);
+int ui_roll_rows(const uint8_t **lo, const uint8_t **hi, int *width, int *mid);                  /* rows of the picture per column; column that comes next */
+int ui_autoset(struct ui *u, const struct meas *m, int step);                          /* 1 = settings changed, capture again with step + 1 */
+enum { MENU_SCOPE, MENU_TESTER, MENU_GEN, MENU_ZERO, MENU_ITEMS };
+void ui_menu(int sel, int bat_mv, int charging);
+struct gen { int khz, duty, sel; };
+int gen_key(struct gen *g, int up);
+void ui_gen(const struct gen *g);
+void ui_note(const char *title, const char *a, const char *b);                        /* a page with two lines of text */
+void ui_value(char *o, uint32_t v, const char *const unit[4]);      /* three digits, unit[0] for v < 1000, unit[1] above and so on */
+int ui_battery(int mv);                            /* percent, rough Li-ion curve */
+extern const unsigned char *ui_glyph(unsigned char c);                                /* 8x16, leftmost dot = bit 7, CP1251 */
+#endif

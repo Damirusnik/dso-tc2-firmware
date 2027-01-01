@@ -5,24 +5,23 @@ The flash is never written and the read protection is not touched. Switching the
 Start the device in oscilloscope mode first: the program takes over the clock, the pins and the display as they are.
 
   ch32.py check        read only: is it the CH32, are the pins and the clock as expected
-  ch32.py run          load build/ch32ram.bin and start it
+  ch32.py run 1|2|4    load build/ramN.bin and start it: 1 scope with ranges and autoset, 2 menu and tester, 4 trigger modes and roll
   ch32.py state        counters of the running program
-  ch32.py cap OUT.u16  stop for a moment and save the samples of the last capture
   ch32.py --selftest   no hardware
 """
 import struct, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RAM, TOP, MAGIC = 0x20000000, 0x20005000, 0x43483332
+RAM, TOP, MAGIC, PARTS = 0x20000000, 0x20005000, 0x43483330, (1, 2, 4)
 A, B, C, RCC, DMA, TIM1, ADC = 0x40010800, 0x40010C00, 0x40011000, 0x40021000, 0x40020000, 0x40012C00, 0x40012400
 QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sampling and transfers, stopped before loading
-NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code "
+NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code mode pages page_err cmds "
          "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort").split()
 
 
-def symbols():
-    out = subprocess.run(["arm-none-eabi-nm", HERE / "build/ch32ram.elf"], capture_output=True, text=True, check=True).stdout
+def symbols(part):
+    out = subprocess.run(["arm-none-eabi-nm", HERE / f"build/ram{part}.elf"], capture_output=True, text=True, check=True).stdout
     return {l.split()[2]: int(l.split()[0], 16) for l in out.splitlines() if len(l.split()) == 3}
 
 
@@ -47,8 +46,9 @@ class Chip:
         return bad
 
     def state(self):
-        d = dict(zip(NAMES, self.t.read_memory_block32(symbols()["S"], len(NAMES))))
-        return d if d["magic"] == MAGIC else None
+        for part in PARTS:
+            d = dict(zip(NAMES, self.t.read_memory_block32(symbols(part)["S"], len(NAMES))))
+            if d["magic"] == MAGIC + part: return d | {"magic": f"part {part}"}
 
     def run(self, image):
         t = self.t; t.halt()
@@ -64,10 +64,10 @@ class Chip:
         t.resume()
 
 
-def image():
-    b = (HERE / "build/ch32ram.bin").read_bytes(); s = symbols()
+def image(part):
+    b = (HERE / f"build/ram{part}.bin").read_bytes(); s = symbols(part)
     assert s["entry"] == RAM and len(b) <= s["_bss"] - RAM and s["_stack"] == TOP and s["_cap_end"] <= TOP - 1024
-    dis = subprocess.run(["arm-none-eabi-objdump", "-d", HERE / "build/ch32ram.elf"], capture_output=True, text=True, check=True).stdout
+    dis = subprocess.run(["arm-none-eabi-objdump", "-d", HERE / f"build/ram{part}.elf"], capture_output=True, text=True, check=True).stdout
     words = [int(l.split()[-1], 16) for l in dis.splitlines() if ".word" in l]; assert len(words) > 20
     assert not [hex(v) for v in words if v >> 20 == 0x080 or v >> 12 == 0x40022], "the program refers to the flash"
     return b
@@ -81,8 +81,8 @@ def show(c, seconds=1.0):
     print(b); print(f"{(b['frames'] - a['frames']) / seconds:.1f} frames per second, core {c.r(0xE000EDF0):08x}")
 
 
-def main(what, arg=None):
-    b = image()
+def main(what, part=None):
+    b = part and image(int(part))
     from pyocd.core.helpers import ConnectHelper
     with ConnectHelper.session_with_chosen_probe(blocking=False, target_override="cortex_m", connect_mode="attach",
                                                  resume_on_disconnect=False, options={"frequency": 1000000}) as s:
@@ -90,10 +90,6 @@ def main(what, arg=None):
         if bad: sys.exit("refused: " + ", ".join(bad))
         if what == "check": return print("pins and clock are fine;", "our program is running" if c.state() else "vendor firmware")
         if what == "run": c.run(b); time.sleep(.5)
-        if what == "cap":
-            d = c.state() or sys.exit("our program is not running")
-            s.target.halt(); v = s.target.read_memory_block8(symbols()["_cap"], 2 * d["n"]); s.target.resume()
-            Path(arg).write_bytes(bytes(v)); return print(f"{d['n']} samples at {d['rate']} per second")
         show(c)
 
 
@@ -113,7 +109,8 @@ class Fake:                                                         # memory and
 
 
 def selftest():
-    b = image(); f = Fake(); c = Chip(f); assert c.check() == [] and c.state() is None
+    for part in PARTS: b = image(part); assert len(b) > 8000
+    f = Fake(); c = Chip(f); assert c.check() == [] and c.state() is None
     c.run(b); assert f.on and f.reg["pc"] == RAM and f.reg["msp"] == TOP and f.m[DMA + 8] == 0 and f.log[0] == "halt" and f.log[1:10] == QUIET
     assert struct.pack("<4I", *f.read_memory_block32(RAM, 4)) == b[:16]
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
@@ -132,5 +129,5 @@ def selftest():
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a == ["--selftest"]: selftest()
-    elif a in (["check"], ["run"], ["state"]) or a[:1] == ["cap"] and len(a) == 2: main(*a)
+    elif a in (["check"], ["state"]) or a[:1] == ["run"] and a[1:] in ([str(n)] for n in PARTS): main(*a)
     else: sys.exit(__doc__)

@@ -2,7 +2,7 @@
 #include "font.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t s32; typedef uint64_t u64;
 
-uint8_t fb[W * STRIP / 2] __attribute__((aligned(4))); int ui_top;
+uint8_t fb[W * HT / 2];
 enum { BLACK, GRID, AXIS, BAR, GREY, WHITE, TRACE, TRIG, OK, STOP, INFO, SEL };
 #define C(r, g, b) ((r) >> 3 << 11 | (g) >> 2 << 5 | (b) >> 3)
 const u16 palette[16] = { C(0, 0, 0), C(40, 52, 60), C(80, 100, 112), C(16, 40, 64), C(150, 165, 175), C(255, 255, 255),
@@ -15,25 +15,12 @@ static const u16 tbs[] = { 5, 10, 20, 50, 100, 200, 500, 1000 }, vds[] = { 20, 5
 
 static void dot(int x, int y, int c)
 {
-    y -= ui_top;
-    if ((unsigned)x >= W || (unsigned)y >= STRIP) return;
+    if ((unsigned)x >= W || (unsigned)y >= HT) return;
     u8 *p = &fb[(y * W + x) / 2]; *p = x & 1 ? (*p & 0xF0) | c : (*p & 0x0F) | c << 4;
 }
-static void box(int x, int y, int w, int h, int c) 
-{
-    int end = y + h < ui_top + STRIP ? y + h : ui_top + STRIP;
-    if (x < 0) { w += x; x = 0; }
-    if (w > W - x) w = W - x;
-    for (int j = y > ui_top ? y : ui_top; j < end; j++) {
-        int i = x; u8 *p = fb + (j - ui_top) * (W / 2);
-        if (i & 1 && i < x + w) dot(i++, j, c);
-        for (; i + 1 < x + w; i += 2) p[i >> 1] = c * 17;            /* two dots at once */
-        if (i < x + w) dot(i, j, c);
-    }
-}
+static void box(int x, int y, int w, int h, int c) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) dot(i, j, c); }
 static int text(int x, int y, const char *s, int c)
 {
-    if (y >= ui_top + STRIP || y + 16 <= ui_top) { while (*s++) x += 8; return x; }
     for (; *s; s++, x += 8) for (int j = 0; j < 16; j++) for (int i = 0; i < 8; i++)
         if ((u8)*s >= 32 && font[(u8)*s - 32][j] & 0x80 >> i) dot(x + i, y + j, c);
     return x;
@@ -105,13 +92,7 @@ int ui_key(struct ui *u, char k)
 
 /* Low and high levels leave out the outer 1 % of the samples on each side: single spikes used to hide most edges of a real signal.
    Level is half way between them, a crossing counts only after the signal went a quarter of the swing below it. */
-enum { BINS = 4096 >> HSHIFT };
-#if 160 * STRIP >= 8192 >> HSHIFT
-typedef u16 __attribute__((may_alias)) bin;
-#define hist ((bin *)fb)                           /* measure() runs between two pictures, when fb is free */
-#else
-static u16 hist[BINS];
-#endif
+static u16 hist[4096];
 /* middle one of three neighbours: a spike one sample long is not an edge; limits the counter to about 1/5 of the sample rate */
 static u32 med(const u16 *p) { u32 a = p[-1], b = p[0], c = p[1]; return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b); }
 static u32 near(u32 a, u32 b) { return a < b ? b - a : a - b; }
@@ -136,19 +117,18 @@ static void edges(const struct sig *g, u32 level, u32 arm, int filter, struct ed
 
 void measure(const struct sig *g, struct meas *m)
 {
-    u32 lo = 0, hi = BINS - 1, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
+    u32 lo = 0, hi = 4095, min = 4095, max = 0, cut = g->n / 100, k; u64 sum = 0;
     m->freq_hz = 0; m->trig = -1; m->level = 2048; m->vpp_mv = 0; m->mean_mv = 0; m->duty = 0;
     if (!g->n || g->n > 65535) return;
-    for (u32 i = 0; i < BINS; i++) hist[i] = 0;
-    for (u32 i = 0; i < g->n; i++) { u32 v = g->s[i] & 4095; hist[v >> HSHIFT]++; if (v < min) min = v; if (v > max) max = v; sum += v; }
+    for (u32 i = 0; i < 4096; i++) hist[i] = 0;
+    for (u32 i = 0; i < g->n; i++) { u32 v = g->s[i] & 4095; hist[v]++; if (v < min) min = v; if (v > max) max = v; sum += v; }
     for (k = hist[0]; k <= cut; k += hist[++lo]);
-    for (k = hist[BINS - 1]; k <= cut; k += hist[--hi]);
-    lo = (lo << HSHIFT) + ((1 << HSHIFT) >> 1); hi = (hi << HSHIFT) + ((1 << HSHIFT) >> 1);
+    for (k = hist[4095]; k <= cut; k += hist[--hi]);
     if (hi < lo + 12 && max - min > 40) { lo = min; hi = max; }                      /* pulses shorter than 1 % of the time */
     m->level = (lo + hi) / 2;
     m->vpp_mv = (hi - lo) * g->vref_mv / 4095; m->mean_mv = (u32)(sum * g->vref_mv / g->n / 4095);
     if (hi - lo < 12) return;                       /* about 10 mV: noise */
-    for (u32 i = m->level >> HSHIFT, k = 0; i < BINS; i++) { k += hist[i]; m->duty = (k * 100 + g->n / 2) / g->n; }
+    for (u32 i = m->level, k = 0; i < 4096; i++) { k += hist[i]; m->duty = (k * 100 + g->n / 2) / g->n; }
     /* twice: every sample as it is, and the median of three against single spikes. The median swallows signals with fewer than about five
        samples per period: then the plain count is far higher and still even. Uneven periods: no frequency, a wrong number is worse than none */
     struct edges e[2]; edges(g, m->level, m->level - (hi - lo) / 4, 0, &e[0]); edges(g, m->level, m->level - (hi - lo) / 4, 1, &e[1]);
@@ -163,41 +143,32 @@ static int ypos(const struct ui *u, const struct sig *g, s32 v16, s32 mid)      
     return y < PY ? PY : y > PY + PH - 1 ? PY + PH - 1 : y;
 }
 
-static u8 lo[W], hi[W]; static s32 shown;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1 */
-static void trace(const struct ui *u, const struct sig *g, const struct meas *m)        /* once per picture, the strips only copy it */
+static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
 {
-    s32 mid = m->level, trig = m->trig;               /* the middle of the signal is the middle of the screen */
-    for (int x = 0; x < W; x++) lo[x] = 255, hi[x] = 0;
+    int right = PX + PW, bot = PY + PH; s32 mid = m->level;       /* the middle of the signal is the middle of the screen */
+    for (int y = MID % DIV + (PY - MID % DIV + DIV - 1) / DIV * DIV; y < bot; y += DIV) for (int x = PX; x < right; x += 4) dot(x, y, GRID);
+    for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (int y = PY; y < bot; y += 4) dot(x, y, GRID);
+    for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
+    for (int y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
+    s32 trig = m->trig;
     if (g->n > 1) {
         u32 step = (u32)((u64)g->rate * tbs[u->tb] * 65536 / (1000000u * DIV));            /* samples per column, 16.16 */
         s32 half = (u32)(((u64)step * (PW / 2)) >> 16) + 2;
         if (trig < half || trig + half >= (s32)g->n) trig = -1;                             /* too close to an end: show the middle, not half a screen */
         s32 c = trig >= 0 ? trig : (s32)g->n / 2;
-        for (int x = PX; x < PX + PW; x++) {
+        for (int x = PX; x < right; x++) {
             int64_t p = ((int64_t)c << 16) + (int64_t)(x - MIDX) * step, e = p + step;
             if (p < 0 || e >> 16 >= (int64_t)g->n - 1) continue;
             u32 i = p >> 16, k = e >> 16, f = p >> 12 & 15;
-            s32 a = g->s[i] * (16 - f) + g->s[i + 1] * f, b = a;
-            for (u32 j = i + 1; j <= k; j++) { s32 v = g->s[j] * 16; if (v < a) a = v; if (v > b) b = v; }
-            f = e >> 12 & 15; s32 end = g->s[k] * (16 - f) + g->s[k + 1] * f;              /* the next column starts here */
-            if (end < a) a = end;
-            if (end > b) b = end;
-            lo[x] = ypos(u, g, b, mid); hi[x] = ypos(u, g, a, mid);                         /* larger values are higher up */
+            int y0 = ypos(u, g, g->s[i] * (16 - f) + g->s[i + 1] * f, mid), y1 = y0;
+            for (u32 j = i + 1; j <= k; j++) { int y = ypos(u, g, g->s[j] * 16, mid); if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            f = e >> 12 & 15; int end = ypos(u, g, g->s[k] * (16 - f) + g->s[k + 1] * f, mid);     /* the next column starts here */
+            if (end < y0) y0 = end;
+            if (end > y1) y1 = end;
+            for (int y = y0; y <= y1 + 1 && y < bot; y++) dot(x, y, TRACE);
         }
     }
-    shown = trig;
-}
-
-static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
-{
-    if (!ui_top) trace(u, g, m);
-    int right = PX + PW, bot = PY + PH, last = bot < ui_top + STRIP ? bot : ui_top + STRIP;
-    for (int y = MID % DIV + (PY - MID % DIV + DIV - 1) / DIV * DIV; y < bot; y += DIV) for (int x = PX; x < right; x += 4) dot(x, y, GRID);
-    for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (int y = PY; y < bot; y += 4) dot(x, y, GRID);
-    for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
-    for (int y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
-    for (int x = PX; x < right; x++) for (int y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
-    if (shown >= 0) for (int i = 0; i < 6; i++) { box(right - 1 - i, MID - i, 1, 2 * i + 1, TRIG); box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG); }
+    if (trig >= 0) for (int i = 0; i < 6; i++) { box(right - 1 - i, MID - i, 1, 2 * i + 1, TRIG); box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG); }
 }
 
 void ui_draw(const struct ui *u, const struct sig *g, const struct meas *m)

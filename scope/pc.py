@@ -5,7 +5,6 @@
   pc.py live                 the same screen in a window, live; needs tkinter. Left/right time, up/down volts, space run/stop,
                              M next item, L layout, S save a picture, Esc close
   pc.py link [MB]            counting pattern: integrity and speed
-  pc.py stream OUT SECONDS [KSPS [8]]  CH32 only: samples without a gap into a file, 16 bits each (or 8), at the nearest rate not above KSPS
   pc.py trim                 try all oscillator trim values, keep the best
   pc.py pc14                 speed of pin PC14, only if the pin is free
   pc.py reset                software reset, then the reset flags (flash build only: the RAM build would not come back)
@@ -60,22 +59,6 @@ def link(s, mb=1.0):
         f, d = block(s, f"p {min(left, 65536)}", b"p"); left -= len(d)
         bad += sum(x != (i * 40503 >> 3 & 0xFFFF) for i, x in enumerate(struct.unpack(f"<{len(d) // 2}H", d)))
     dt = time.time() - t; return f"{total / 1e6:.2f} MB in {dt:.2f} s = {total / dt / 1e3:.0f} KB/s, wrong samples: {bad}"
-
-RATES = sorted((72e6 / (2 * (d + 1)) / c, s, d) for d in range(4) for s, c in enumerate((14, 20, 26, 41, 54, 68, 84, 252)))
-
-def stream(s, seconds, ksps=150, bits=16):
-    """(samples per second, error, bytes). The end mark follows the last block, so the length tells where it is."""
-    rate, samp, div = [r for r in RATES if r[0] <= ksps * 1000 + 1][-1]; blocks = int(seconds * rate * bits / 8 / 64) + 1
-    s.write(f"w {samp} {div} {bits} {blocks}\n".encode()); h = s.read(HDR.size)
-    if len(h) != HDR.size or h[:4] != b"N32w": sys.exit(f"no stream: {h!r}")
-    f = HDR.unpack(h); got = bytearray()
-    while len(got) < blocks * 64 + HDR.size:
-        d = s.read(min(65536, blocks * 64 + HDR.size - len(got)))
-        got += d
-        if not d or len(got) % 64 == HDR.size and got[-HDR.size:][:4] == b"N32e": break
-    e = HDR.unpack(got[-HDR.size:]) if got[-HDR.size:][:4] == b"N32e" else None
-    if not e or e[1] * 64 != len(got) - HDR.size: sys.exit(f"the stream broke off after {len(got)} bytes")
-    return f[6] * 1000 / f[2], e[3], bytes(got[:-HDR.size])
 
 def rgb(d):
     """palette (16 x RGB565), then 320x240 dots, 4 bits each, left dot in the high half"""
@@ -151,13 +134,6 @@ def selftest():
         old = b"3" * 5000
         def write(self, b): super().write(b); d = self.old + self.getvalue(); self.old = b""; io.BytesIO.__init__(self, d)
     assert frame(Stale())[1].size == (960, 720)
-    class Flow(io.BytesIO):                                   # a stream that ends by itself, and one that the device gives up after 3 blocks
-        timeout, stop = 5, None
-        def write(self, b):
-            samp, div, bits, n = map(int, b.split()[1:]); m = self.stop or n; self.__init__(); h = lambda k, n, e: HDR.pack(b"N32" + k, n, 504, e, samp, bits, 72000, 0)
-            super().write(h(b"w", n, 0) + bytes(i & 255 for i in range(m * 64)) + h(b"e", m, 1 if self.stop else 0)); self.seek(0)
-    r, e, d = stream(Flow(), .01); assert e == 0 and abs(r - 142857) < 1 and len(d) % 64 == 0 and len(d) >= 2857 and d == bytes(i & 255 for i in range(len(d)))
-    f = Flow(); f.stop = 3; assert stream(f, 1)[1:] == (1, bytes(i & 255 for i in range(192)))
     class Broken(Fake):
         def write(self, b): raise OSError("unplugged")
     got = []
@@ -175,9 +151,6 @@ if __name__ == "__main__":
     elif w == "screen" and len(a) in (2, 3): print(screen(connect(), *a[1:]))
     elif w == "live": live()
     elif w == "link": print(link(connect(), *map(float, a[1:2])))
-    elif w == "stream" and len(a) in (3, 4, 5):
-        t = time.time(); r, err, d = stream(connect(), float(a[2]), *map(int, a[3:])); open(a[1], "wb").write(d); w8 = a[4:] == ["8"]
-        print(f"{len(d) // (1 if w8 else 2)} samples of {8 if w8 else 16} bits, {r:.1f} per second, {len(d) / r / (1 if w8 else 2):.2f} s, " + ("without a gap" if not err else "STOPPED: " + {1: "this rate is too fast for the link", 2: "by a key"}[err]))
     elif w in ("trim", "pc14"): print(line(connect(), w[0] if w == "trim" else "z"))
     elif w == "reset": print(reset(connect()))
     elif w == "all" and len(a) == 2:
