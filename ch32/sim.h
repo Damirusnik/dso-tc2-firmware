@@ -160,11 +160,7 @@ static volatile u32 *reg(u32 a)
 enum { E1T = 0xC0, TX_VALID = 0x30 };
 static u32 pmem[0x200]; 
 #define PM(o) pmem[(o) & 0x1FF]
-static volatile u32 ep1_busy, bus_epoch; static char line[48]; static u32 linen, line_ready, ctl, sts, btab;
-#undef CTRL
-#define CTRL ctl
-#define STS sts
-#define BTAB btab
+static volatile u32 ep1_busy, bus_epoch; static char line[48]; static u32 linen, line_ready;
 static int pty = -1; static u8 *got; static u32 gotn, gotcap;
 static void usb_out(const u8 *p, u32 n)
 {
@@ -176,6 +172,8 @@ static void usb_out(const u8 *p, u32 n)
 static int send_part(const void *v, u32 n, u32 zlp) { (void)zlp; usb_out(v, n); S.tx += n; now += n * 200ull; return 1; }
 static int send(const void *v, u32 n) { return send_part(v, n, 0); }
 static void ep_tx(u32 n, u32 st) { u8 b[64]; (void)n; (void)st; for (int i = 0; i < 64; i++) b[i] = pmem[(E1T + (i & ~1)) & 0x1FF] >> (i & 1) * 8; usb_out(b, 64); now += 4000; ep1_busy = 0; }
+static int usb_go(u32 n, u32 ep) { if (!S.configured || ep != bus_epoch) return 0; PM(10) = n; ep1_busy = 1; ep_tx(1, TX_VALID); return 1; }
+static void usb_start(void) { }
 static void usb_poll(void)
 {
     static u32 k; S.configured = 1; mm32_tester(); if (pty < 0 || ++k % 64) return;

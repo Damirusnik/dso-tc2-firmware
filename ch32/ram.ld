@@ -3,7 +3,7 @@ MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 20K }
 ENTRY(entry)
 _stack = ORIGIN(RAM) + LENGTH(RAM);
 SECTIONS {
-  .text : { KEEP(*(.entry)) *(.text*) *(.rodata*) . = ALIGN(4); } > RAM
+  .text : { KEEP(*(.entry)) *(.fill) . = 0x90; KEEP(*(.vec36)) *(.text*) *(.rodata*) . = ALIGN(4); } > RAM
   .data : { *(.data*) . = ALIGN(4); } > RAM
   .bss (NOLOAD) : { _bss = .; *(.bss*) *(COMMON) . = ALIGN(8); _bss_end = .; } > RAM
   _cap = _bss_end; _cap_end = _stack - 1024;

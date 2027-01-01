@@ -55,13 +55,18 @@ volatile struct {                         /* read by ch32.py, same order as NAME
 } S;
 #ifdef SIM
 #include "sim.h"
+#endif
+static void delay_us(u32 us) { u32 t = CYC; while (CYC - t < us * MHZ); }
+#ifndef SIM
+#ifdef FLASH
+#define VECTORS 0x08000000u
 #else
-static u32 win_on;
-static void sof(void) { S.sofs++; }
+#define VECTORS 0x20000000u
+#endif
 #include "usb.h"
+static inline void usb_poll(void) { }     /* the interrupt does it; the simulator needs the calls */
 #endif
 static void attach(u32 on) { if (on) R(EXTEN) |= 2; else R(EXTEN) &= ~2u; }
-static void delay_us(u32 us) { u32 t = CYC; while (CYC - t < us * MHZ); }
 static void wait_ms(u32 ms) { while (ms--) { u32 t = CYC; while (CYC - t < 1000 * MHZ) usb_poll(); } }
 
 enum { M_MENU, M_SCOPE, M_TESTER, M_GEN, M_ZERO };
@@ -455,7 +460,8 @@ static void stream(const char *p)
         const u16 *s = _cap + rd;
         if (per == 32) for (u32 i = 0; i < 64; i += 2) PM(E1T + i) = *s++;
         else for (u32 i = 0; i < 64; i += 2, s += 2) PM(E1T + i) = s[0] >> 4 | (s[1] >> 4) << 8;
-        PM(1 * 8 + 2) = 64; ep1_busy = 1; ep_tx(1, TX_VALID); S.tx += 64;
+        if (!usb_go(64, ep)) { err = 4; break; }
+        S.tx += 64;
         rd = (rd + per) % N; have -= per; sent++;
     }
     adc_stop(); h.magic[3] = 'e'; h.n = sent; h.err = err; if (err != 4) send(&h, sizeof h);
@@ -463,7 +469,7 @@ static void stream(const char *p)
 #endif
 static void data(void)
 {
-    const u8 *lo, *hi; int w, mid, head = ui_roll_rows(&lo, &hi, &w, &mid), rolls = ui_rolls(&u);
+    const u8 *lo = 0, *hi = 0; int w = 0, mid = 0, head = HAS_SCOPE ? ui_roll_rows(&lo, &hi, &w, &mid) : 0, rolls = HAS_SCOPE && ui_rolls(&u);
     struct info f = { mode, ui_tb_us(&u), ui_mv_div(&u), g.rate, m.freq_hz, m.duty, rolls ? (u32)w : g.n, zero[u.vd], GAIN, m.level, u.pos, m.lo, m.hi, m.mean, m.rms, m.trig,
         u.run, u.tb, u.vd, u.sel, u.ac, u.x10, u.fall, u.mode, u.waiting, u.level_auto, rolls, mid, bat_mv, head, gen.khz, gen.duty, { 0, 0 }, cap_seq, 0 };
     header('d', sizeof f / 2 + f.n, S.frame_us, S.err, S.code, 2); send_part(&f, sizeof f, 0);
@@ -561,7 +567,7 @@ static void scope_loop(void)
     }
     roll_stop();
 #endif
-    if (!u.level_auto) m.level = u.level;
+    if (!u.level_auto) m.level = u.level; else if (u.waiting) m.level = (m.hi + m.lo) / 2;      /* back to auto while waiting: the old level may be out of reach */
     if (!u.run) return;
     if (!HAS_SLOW || u.mode == AUTO || auto_step >= 0) {
         capture(); if (!g.n) return;
@@ -599,7 +605,7 @@ static void run(void)
 #endif
     pin(GPIOA, 6, FLOAT); R(GPIOA + 0x10) = 11u << 20; for (u32 i = 4; i < 8; i++) if (i != 6) pin(GPIOA, i, PULL);      /* pulled down: no key */
     R(UART1 + 0x0C) = 0; R(UART1 + 8) = MHZ * 1000000 / 9600; R(UART1 + 0x0C) = 1u << 13 | 1u << 3; pin(GPIOA, 9, AF50);
-    CTRL = 3; delay_us(10); CTRL = 1; delay_us(10); CTRL = 0; STS = 0; BTAB = 0; delay_us(100000);
+    usb_start(); delay_us(100000);
     if (S.mhz) attach(1);
     ui_defaults(&u); gen.khz = 1; gen.duty = 50; for (int i = 0; i < 10; i++) zero[i] = ZERO;
     g.zero = ZERO; g.gain = GAIN; m.trig = -1; load(); lcd_start();
@@ -616,7 +622,7 @@ static void run(void)
     while (sim_running()) {
         u32 remote = 0;
         usb_poll();
-        if (line_ready) { char a[sizeof line]; for (u32 i = 0; i < sizeof line; i++) a[i] = line[i]; line_ready = 0; linen = 0; remote = command(a); }
+        if (line_ready) { char a[sizeof line]; for (u32 i = 0; i < sizeof line; i++) a[i] = line[i]; linen = 0; line_ready = 0; remote = command(a); }
         if (keys_poll()) { int k = key_ready; key_ready = 0; press(k); idle = CYC; dirty = 1; }
         if (dirty && CYC - idle > 2000000 * MHZ && mode != M_TESTER && !armed) { dirty = 0; save(); }              /* two seconds after the last key */
 #if HAS_TESTER
@@ -640,9 +646,10 @@ __attribute__((used, optimize("no-tree-loop-distribute-patterns"))) void *memcpy
 extern u32 _data[], _data_end[], _data_load[], _stack[];
 static void start(void) { u32 *s = _data_load; for (u32 *d = _data; d < _data_end;) *d++ = *s++; for (u32 *d = _bss; d < _bss_end;) *d++ = 0; run(); }
 static void halt(void) { for (;;); }
-__attribute__((section(".vectors"), used)) static void (*const vectors[16])(void) = { (void (*)(void))_stack, start, halt, halt, halt, halt, halt, 0, 0, 0, 0, halt, halt, 0, halt, halt };
+__attribute__((section(".vectors"), used)) static void (*const vectors[37])(void) = { (void (*)(void))_stack, start, halt, halt, halt, halt, halt, 0, 0, 0, 0, halt, halt, 0, halt, halt, [36] = usb_irq };
 #else
 static void start(void) { for (u32 *d = _bss; d < _bss_end;) *d++ = 0; run(); }
+__attribute__((section(".vec36"), used)) static void (*const vec36)(void) = usb_irq;      /* interrupt 20; the others stay off, so their places hold other things */
 __attribute__((section(".entry"), naked, used)) void entry(void) { __asm volatile("cpsid i\nldr r0,=_stack\nmov sp,r0\nldr r0,=%c0\nbx r0\n.ltorg" :: "i"(start)); }
 #endif
 #endif

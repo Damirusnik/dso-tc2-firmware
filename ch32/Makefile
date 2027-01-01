@@ -21,12 +21,9 @@ build/host: host.c ui.c ui.h build/font.h
 	$(HOSTCC) host.c ui.c -lm -o $@
 build/sim: sim.c sim.h $(DEP)
 	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=16 sim.c ui.c tester.c -lm -o $@
-# the trials for RAM in the same model: small buffer, thin strips
-CAP1 = 1180
-CAP2 = 1790
-CAP4 = 640
-build/sim%: sim.c sim.h $(DEP)
-	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -Wno-unused -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=8 -DHSHIFT=3 -DPART=$* -DSIMCAP=$(CAP$*) sim.c ui.c tester.c -lm -o $@
+# the trials for RAM in the same model, with the buffer that the real program has left
+build/sim%: build/ram%.elf sim.c sim.h $(DEP)
+	gcc -O1 -g -Wall -Wextra -Wno-misleading-indentation -Wno-implicit-fallthrough -Wno-int-to-pointer-cast -Wno-unused -no-pie -fno-pie -fsanitize=undefined -fexec-charset=CP1251 -Ibuild -DSTRIP=8 -DHSHIFT=3 -DPART=$* -DSIMCAP=`python3 ch32.py --samples $*` sim.c ui.c tester.c -lm -o $@
 build/page: page.c tester.c tester.h
 	$(HOSTCC) page.c tester.c -o $@
 test: t-host t-sim t-sim1 t-sim2 t-sim4 t-pc t-app t-ch32

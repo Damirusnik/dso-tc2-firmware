@@ -1,6 +1,6 @@
 /* USB serial port (CDC ACM) for both chips: the USB block of the N32G452 and of the CH32F103 works like the one of the STM32F103.
- * No interrupts: call usb_poll() at least every few milliseconds. Included once, by main.c or ch32.c, after R, CYC, MHZ, TMO, the
- * status struct S, `win_on` and sof() (called at every start-of-frame packet). Each chip has its own attach(). */
+ * Everything but the bulk sending runs in the interrupt: the host sends the next request some microseconds after the last one, and a program
+ * that looks only between two strips of a picture leaves it unanswered. Included once, by main.c, after R, CYC, MHZ and the status struct S. */
 #define USB   0x40005C00u
 #define PMA   0x40006000u                 /* 512 bytes, each 16-bit word sits at a 4-byte step */
 #define EP(n)  R(USB + 4 * (n))
@@ -29,9 +29,14 @@ static void bt(u32 n, u32 ta, u32 ra)     /* buffer table entry, 64-byte receive
 static void pm_write(u32 off, const u8 *p, u32 n) { for (u32 i = 0; i < n; i += 2) PM(off + i) = p[i] | (i + 1 < n ? p[i + 1] << 8 : 0); }
 static void pm_read(u32 off, u8 *p, u32 n) { for (u32 i = 0; i < n; i++) { u32 w = PM(off + (i & ~1u)); p[i] = i & 1 ? w >> 8 : w; } }
 
-static const u8 dev_desc[18] = { 18, 1, 0x00, 0x02, 2, 0, 0, 64, 0x09, 0x12, 0x01, 0x00, 0x01, 0x00, 1, 2, 3, 1 };
+#ifdef FLASH
+#define FILL
+#else
+#define FILL __attribute__((section(".fill")))      /* in the unused part of the vector table */
+#endif
+static const u8 FILL dev_desc[18] = { 18, 1, 0x00, 0x02, 2, 0, 0, 64, 0x09, 0x12, 0x01, 0x00, 0x01, 0x00, 1, 2, 3, 1 };
 #define CFGLEN 67                         /* 1209:0001 above is the pid.codes id reserved for private tests */
-static const u8 cfg_desc[CFGLEN] = {
+static const u8 FILL cfg_desc[CFGLEN] = {
     9, 2, CFGLEN, 0, 2, 1, 0, 0x80, 50,
     9, 4, 0, 0, 1, 2, 2, 0, 0,            /* control interface, protocol 0: not a modem */
     5, 0x24, 0, 0x10, 0x01,  5, 0x24, 1, 0, 1,  4, 0x24, 2, 2,  5, 0x24, 6, 0, 1,
@@ -40,10 +45,10 @@ static const u8 cfg_desc[CFGLEN] = {
     7, 5, 0x81, 2, 64, 0, 0,  7, 5, 0x01, 2, 64, 0, 0 };
 static const char *const strs[] = { "", "DSO-TC2 project", "DSO-TC2 " NAME, "DSO-0001" };
 
-static u8 pkt[64], coding[7] = { 0x00, 0xC2, 0x01, 0, 0, 0, 8 }, sbuf[64];
+static u8 pkt[64], coding[7] = { 0x00, 0xC2, 0x01, 0, 0, 0, 8 }; static u8 *const sbuf = pkt;      /* names are shorter than one packet and copied at once */
 static const u8 *txp; static u32 txn, tx_zlp, newaddr, want_coding;
 static volatile u32 ep1_busy, bus_epoch;
-static char line[48]; static u32 linen, line_ready;
+static volatile char line[48]; static volatile u32 linen, line_ready;
 
 static void ep0_next(void)                /* next piece of the answer on endpoint 0 */
 {
@@ -102,18 +107,18 @@ static void setup(void)
     }
     S.stalls++; ep_tx(0, TX_STALL);
 }
-static void usb_poll(void)
+static void usb_irq(void)
 {
     u32 st = STS;
     if (st & 0x0400) {                    /* bus reset */
         STS = (u16)~0x0400; S.resets++; bus_epoch++;
-        S.configured = 0; newaddr = 0; ep1_busy = 0; win_on = 0; S.dtr = 0;
+        S.configured = 0; newaddr = 0; ep1_busy = 0; S.dtr = 0;
         BTAB = 0; bt(0, E0T, E0R); ep_open(0, 0x0200, TX_NAK, RX_VALID); ADDR = 0x80;
         return;
     }
-    if (st & 0x0200) { STS = (u16)~0x0200; sof(); }
+    if (st & 0x0200) { STS = (u16)~0x0200; S.sofs++; }
     if (st & 0x2000) { STS = (u16)~0x2000; S.usb_err++; }
-    if (st & 0x0800) { STS = (u16)~0x0800; S.suspends++; win_on = 0; }
+    if (st & 0x0800) { STS = (u16)~0x0800; S.suspends++; }
     if (st & 0x5100) STS = (u16)~0x5100;
     for (u32 guard = 0; ((st = STS) & 0x8000) && guard < 8; guard++) {
         u32 n = st & 15, r = EP(n);
@@ -149,16 +154,29 @@ static void usb_poll(void)
     }
 }
 
+static void usb_start(void)               /* the vendor firmware may have left interrupts on or pending */
+{
+    CTRL = 3; delay_us(10); CTRL = 1; delay_us(10); CTRL = 0; STS = 0; BTAB = 0;
+    R(0xE000E010) = 0; for (u32 i = 0; i < 8; i += 4) { R(0xE000E180 + i) = ~0u; R(0xE000E280 + i) = ~0u; } R(0xE000ED04) = 1u << 27 | 1u << 25;
+    R(0xE000ED08) = VECTORS; BARRIER(); R(0xE000E100) = 1u << 20; CTRL = 0xAE00; __asm volatile("cpsie i");
+}
+/* the packet of n bytes in the buffer goes out, unless the bus was reset since `ep` */
+static int usb_go(u32 n, u32 ep)
+{
+    __asm volatile("cpsid i" ::: "memory");
+    int ok = S.configured && ep == bus_epoch; if (ok) { PM(1 * 8 + 2) = n; ep1_busy = 1; ep_tx(1, TX_VALID); }
+    __asm volatile("cpsie i" ::: "memory"); return ok;
+}
 /* bulk send; gives up when the host stops reading for 2 s or the bus is reset. zlp = 0: more data will follow */
 static inline int send_part(const void *v, u32 n, u32 zlp)
 {
     const u8 *p = v; u32 ep = bus_epoch;
     while (n || zlp) {
         u32 k = n > 64 ? 64 : n, t = CYC;
-        while (ep1_busy) { usb_poll(); if (CYC - t > 2000000u * MHZ || ep != bus_epoch) { S.tx_abort++; return 0; } }
+        while (ep1_busy) { if (CYC - t > 2000000u * MHZ || ep != bus_epoch) { S.tx_abort++; return 0; } }
         if (!S.configured || ep != bus_epoch) return 0;
         for (u32 i = 0; i < k; i += 2) PM(E1T + i) = i + 1 < k ? (u32)(p[i] | p[i + 1] << 8) : p[i];
-        PM(1 * 8 + 2) = k; ep1_busy = 1; ep_tx(1, TX_VALID);
+        if (!usb_go(k, ep)) return 0;
         p += k; n -= k; S.tx += k;
         if (k < 64) zlp = 0;
     }

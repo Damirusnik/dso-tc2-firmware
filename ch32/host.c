@@ -80,6 +80,13 @@ static int selftest(void)
     ui_defaults(&u); u.tb = 14; ui_roll_clear(); m = (struct meas){ 0 }; g = (struct sig){ s, 0, 1, ZERO, GAIN };
     for (int i = 0; i < 300; i++) ui_roll(&u, i % 50 * 4 - 100, i % 50 * 4 - 96); draw(&u, &g, &m);
     CHECK(colour(300 % 248, 21, 300 % 248, 210, 6) == 0 && colour(299 % 248, 21, 299 % 248, 210, 6) > 0, "roll");
+    /* columns that come in while the picture is drawn: the gap stays upright and at the place it had at the start */
+    for (int i = 0; i < 300; i++) ui_roll(&u, -90, 90);
+    WHOLE((ui_draw(&u, &g, &m), ui_roll(&u, -90, 90), ui_roll(&u, -90, 90))); { int wrong = 0, all = colour(200, 60, 200, 180, 6); for (int x = 0, at = 600 % 248; x < 248; x++) wrong += colour(x, 60, x, 180, 6) != (x >= at && x < at + 6 ? 0 : all); CHECK(!wrong && all > 50, "the gap leans: %d wrong columns, %d dots", wrong, all); }
+    /* automatic setting: nothing to see at the slow rate does not end the search; the range is checked again when the frequency is found */
+    { int step = 0, r = 1; ui_defaults(&u); m = (struct meas){ 0 }; while (r && step < 17 && (!step || u.tb)) r = ui_autoset(&u, &m, step++);
+      CHECK(r && !u.tb, "a multiple of the slow rate taken for a direct voltage: time %d after %d steps", u.tb, step);
+      m.hi = 2000; m.lo = -2000; m.freq_hz = 400000; int vd = u.vd; r = ui_autoset(&u, &m, step++); CHECK(r, "range not checked again"); ui_autoset(&u, &m, step); CHECK(u.vd > vd && !u.tb, "range %d, before %d", u.vd, vd); }
     /* automatic setting: signals from 30 mV to 60 V and 20 Hz to 300 kHz must end with 2 to 6 divisions and 1.5 to 10 periods on the screen */
     for (double hz = 20; hz < 3.1e5; hz *= 3.3) for (double pp = 30; pp < 61000; pp *= 2.7) for (int kind = SINE; kind <= SQUARE; kind++) {
         ui_defaults(&u); u.vd = rand() % 10; u.tb = rand() % 17; int k = 0; m = (struct meas){ 0 };

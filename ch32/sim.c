@@ -65,6 +65,11 @@ static void script(void)
         sg.hz = a[i].hz; sg.pp = a[i].pp; sg.kind = a[i].kind; u.sel = 0; KEY(MENU_, 150); WAIT(2500); double d = sg.pp / ui_mv_div(&u), p = sg.hz * ui_tb_us(&u) * 1e-5;
         SIM_CHECK(auto_step < 0 && d > 1.9 && d < 6.5 && p > 1.5 && (p < 10.1 || !u.tb) && near2(m.freq_hz, sg.hz, .02) && near2(mv((m.hi - m.lo) * 16), sg.pp, .06), "AUTO %.0f Hz %.0f mV: %d mV/div, %u us/div, %u Hz, %d mV, step %d", sg.hz, sg.pp, ui_mv_div(&u), ui_tb_us(&u), m.freq_hz, mv((m.hi - m.lo) * 16), auto_step);
     }
+#if HAS_AUTO
+    /* an exact multiple of the rate that AUTO starts with: every sample hits the same place, it looks like a direct voltage */
+    u.tb = 8; u.pos = 0; WAIT(400); sg.kind = 2; sg.pp = 1000; sg.off = 0; sg.hz = floor(300000. / g.rate) * g.rate; u.sel = 0; KEY(MENU_, 150); WAIT(3000); SIM_CHECK(auto_step < 0 && near2(m.freq_hz, sg.hz, .02) && near2(mv((m.hi - m.lo) * 16), 1000, .06), "AUTO at %.0f Hz, multiple of the slow rate: %u Hz, %d mV", sg.hz, m.freq_hz, mv((m.hi - m.lo) * 16));
+    sg.kind = 1; sg.pp = 0; sg.off = 5000; u.ac = 0; u.sel = 0; KEY(MENU_, 150); WAIT(3000); SIM_CHECK(auto_step < 0 && u.tb == 7 && near2(mv(m.mean), 5000, .03), "AUTO on a direct voltage: %d mV, time %d, step %d", mv(m.mean), u.tb, auto_step); u.ac = 1;
+#endif
     /* direct voltage, DC and AC */
     sg.kind = 1; sg.pp = 0; sg.off = 5000; u.vd = 7; u.ac = 0; u.tb = 7; u.pos = 0; WAIT(300); SIM_CHECK(f_ac == 0 && near2(mv(m.mean), 5000, .02), "DC: %d mV", mv(m.mean)); u.ac = 1; WAIT(300); SIM_CHECK(f_ac == 1 && abs(mv(m.mean)) < 50, "AC: %d mV", mv(m.mean));
     /* zero calibration takes the offsets of the ranges away */
@@ -79,6 +84,9 @@ static void script(void)
     SIM_CHECK(n >= 4 && n <= 5 && m.trig > (int)g.n / 3 && m.trig < (int)g.n * 2 / 3 && abs(g.s[m.trig] - g.zero - 150) < 160, "NORMAL: %u events in 4.3 s, trigger at %d of %u", n, m.trig, g.n); WAIT(300); { int hit = 0; for (int y = 20; y < 100; y++) for (int x = 60; x < 200; x++) hit += lcd[y][x] == palette[6]; SIM_CHECK(u.waiting && hit > 30, "the last event is gone from the screen: %d dots", hit); } shot(dir, "normal");
     u.mode = SINGLE; WAIT(1500); SIM_CHECK(!u.run && m.trig > 0, "SINGLE: run %d", u.run); WAIT(1300 - now / MS % 1000); /* between two pulses */ KEY(TEST, 100); WAIT(200); SIM_CHECK(u.run && u.waiting, "SINGLE waits: %d %d", u.run, u.waiting); shot(dir, "waiting");
     u.fall = 1; u.run = 1; WAIT(1500); SIM_CHECK(!u.run && m.trig > 2 && g.s[m.trig - 2] > g.s[m.trig + 2], "falling edge");
+    /* back to the automatic level from one that is out of reach */
+    sg.kind = 1; sg.hz = 1000; u.fall = 0; u.mode = AUTO; u.run = 1; u.level_auto = 1; WAIT(300); u.mode = NORMAL; ask("d HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH"); WAIT(400); f = cap_seq; WAIT(300); SIM_CHECK(u.waiting && cap_seq == f && m.level > m.hi, "level out of reach: %d %u", u.waiting, cap_seq - f);
+    ask("d h"); WAIT(400); SIM_CHECK(!u.waiting && cap_seq > f + 2 && abs(m.level - (m.hi + m.lo) / 2) < 12, "automatic level again: waiting %d, %u events, level %d", u.waiting, cap_seq - f, m.level);
     /* roll */
     u.mode = AUTO; u.run = 1; u.fall = 0; u.level_auto = 1; sg.kind = 2; sg.hz = 3; sg.pp = 4000; u.tb = 13; redraw = 1; WAIT(5000); SIM_CHECK(ui_rolls(&u) && near2(mv((m.hi - m.lo) * 16), 4000, .05), "roll: %d mV", mv((m.hi - m.lo) * 16)); shot(dir, "roll");
     ask("d"); WAIT(200); h = answer('d'); q = (void *)(h + 1); SIM_CHECK(q->roll == 1 && q->n == 248 && gotn == sizeof *h + sizeof *q + 2 * 248, "roll data: %u columns, %u bytes", q->n, gotn);

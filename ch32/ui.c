@@ -221,7 +221,7 @@ static int ypos(const struct ui *u, const struct sig *g, s32 v16)               
     s32 y = MID - (v16 - u->pos * 16) * DIV / (g->gain * 16);
     return y < PY ? PY : y > PY + PH - 1 ? PY + PH - 1 : y;
 }
-static u8 lo[W], hi[W]; static s32 shown;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1 */
+static u8 lo[W], hi[W]; static s32 shown, gap0;            /* the trace: rows from lo to hi in every column, nothing if lo > hi; trigger on the screen or -1 */
 static u32 head;                                     /* roll: the column after the newest one, counted from the first of the plot */
 static void trace(const struct ui *u, const struct sig *g, const struct meas *m)        /* once per picture, the strips only copy it */
 {
@@ -255,9 +255,8 @@ void ui_roll_clear(void) { head = 0; for (int x = 0; x < W; x++) lo[x] = 255, hi
 void ui_roll(const struct ui *u, int a, int b)
 {
     static const struct sig g = { 0, 0, 0, 0, GAIN };
-    area(u); int x = PX + head % PW, y; lo[x] = 255; hi[x] = 0;
+    area(u); int x = PX + head % PW; lo[x] = 255; hi[x] = 0;
     if (a <= b) { lo[x] = ypos(u, &g, b * 16); hi[x] = ypos(u, &g, a * 16); }
-    for (int k = 1; k <= 6; k++) { y = (x + k - PX) % PW + PX; lo[y] = 255; hi[y] = 0; }        /* the gap in front of the newest column */
     head = (head + 1) % PW;
 }
 
@@ -266,13 +265,14 @@ int ui_roll_rows(const u8 **a, const u8 **b, int *w, int *mid) { *mid = MID; *a 
 static void plot(const struct ui *u, const struct sig *g, const struct meas *m)
 {
     int right = PX + PW, bot = PY + PH, last = bot < ui_top + STRIP ? bot : ui_top + STRIP, y;
+    if (!ui_top) gap0 = ui_rolls(u) ? head % PW : -99;                               /* columns come in between two strips too: the gap stays where it was, or it would lean */
     if (ui_rolls(u)) shown = -1; else if (!ui_top && (!u->waiting || !g->n)) trace(u, g, m);       /* waiting: the buffer is being filled again, the last event stays */
     for (y = MID % DIV + (PY - MID % DIV + DIV - 1) / DIV * DIV; y < bot; y += DIV) if (y >= ui_top && y < last) for (int x = PX; x < right; x += 4) dot(x, y, GRID);
     for (int x = PX + (PW / 2) % DIV; x < right; x += DIV) for (y = PY; y < bot; y += 4) dot(x, y, GRID);
     if (MID >= ui_top && MID < last) for (int x = PX; x < right; x += 2) dot(x, MID, AXIS);
     for (y = PY; y < bot; y += 2) dot(MIDX, y, AXIS);
     y = ypos(u, g, 0); for (int i = 0; i < 5; i++) box(PX, y - 4 + i, i + 1, 1, INFO), box(PX, y + 4 - i, i + 1, 1, INFO);         /* 0 V */
-    for (int x = PX; x < right; x++) for (y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
+    for (int x = PX; x < right; x++) if (gap0 < 0 || (x - PX + PW - gap0) % PW >= 6) for (y = lo[x] > ui_top ? lo[x] : ui_top; y <= hi[x] + 1 && y < last; y++) dot(x, y, TRACE);
     if (shown >= 0) for (int i = 0; i < 6; i++) box(MIDX - 5 + i, PY + i, 11 - 2 * i, 1, TRIG);
     if (!ui_rolls(u)) { y = ypos(u, g, m->level * 16); for (int i = 0; i < 6; i++) box(right - 1 - i, y - i, 1, 2 * i + 1, TRIG); }
 }
@@ -337,22 +337,23 @@ int ui_autoset(struct ui *u, const struct meas *m, int step)
         for (need = 0; need < N(vds) - 1 && (mv > 5u * vds[need] || peak > 12u * vds[need]); need++);
         if (swing < 12 && top < 12) need = vd > 3 ? vd - 3 : 0;                      /* only noise here: look closer */
         if (need == vd + 1 && swing < 560 && top < 1250) need = vd;                  /* a little over the limit: stay, or it jumps to and fro */
-        if (need != vd) { u->vd = need; return 1; }
+        if (need != vd && !(stage == RANGE && step > 4)) { u->vd = need; return 1; }      /* a signal that the slow rate cannot show gives a new swing every time: do not hunt it */
     }
     if (stage == RANGE) {
-        if (swing < 12) { u->tb = 7; u->pos = top > 280 ? m->mean / 16 / 25 * 25 : 0; return 0; }      /* a direct voltage */
-        whole = swing; u->tb = tries[0]; stage = 1; return 1;
+        whole = swing;               /* nothing here: a direct voltage, or a high frequency that is a multiple of the slow rate */
+        u->tb = tries[0]; stage = 1; return 1;
     }
     if (m->freq_hz && (u->tb >= 7 || stage == FOUND || swing * 2 > whole)) {         /* about three periods on the screen */
         u32 want = 3000000000u / m->freq_hz / 8; int tb = 0;                         /* ns per division */
         while (tb < ROLL - 1 && (u64)tbs[tb] * 1000 < want) tb++;
         int mid = (m->hi + m->lo) / 2, pos = top > 280 ? mid / 25 * 25 : 0;          /* off the screen: move the middle there */
-        stage = FOUND;
-        if (tb != u->tb || pos != u->pos) { u->tb = tb; u->pos = pos; return 1; }
+        int again = stage != FOUND; stage = FOUND;                                   /* the range was guessed at the slow rate: one more look */
+        if (again || tb != u->tb || pos != u->pos) { u->tb = tb; u->pos = pos; return 1; }
         return 0;
     }
     if (stage < N(tries)) { u->tb = tries[stage++]; return 1; }
-    u->tb = 7; return 0;                             /* a signal without a frequency */
+    u->tb = 7; if (whole < 12) u->pos = top > 280 ? m->mean / 16 / 25 * 25 : 0;
+    return 0;                                        /* a direct voltage or a signal without a frequency */
 }
 
 #if !defined PART || PART & 2

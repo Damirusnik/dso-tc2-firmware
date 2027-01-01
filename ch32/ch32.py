@@ -20,6 +20,7 @@ A, B, C, RCC, DMA, TIM1, ADC = 0x40010800, 0x40010C00, 0x40011000, 0x40021000, 0
 QUIET = [TIM1, ADC + 8] + [DMA + 8 + 20 * i for i in range(7)]      # vendor sampling and transfers, stopped before loading
 NAMES = ("magic mhz frames key keys n rate err frame_us draw_us freq vpp code mode pages page_err cmds "
          "resets setups stalls sofs usb_err suspends configured dtr rx tx tx_abort lost").split()
+FORGET = 0xE000ED0C, [0x05FA0002]                               # the interrupt the vendor program was in when it stopped: it would block ours
 
 
 def symbols(part):
@@ -31,7 +32,7 @@ class Chip:
     def __init__(self, t): self.t, self.r = t, t.read32
 
     def w(self, a, words):
-        assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0], hex(a)
+        assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0] or (a, words) == FORGET, hex(a)
         self.t.write_memory_block32(a, words)
 
     def check(self, cold=False):
@@ -65,6 +66,7 @@ class Chip:
             time.sleep(.02)
             if list(t.read_memory_block32(RAM, len(w))) == w: break
         else: sys.exit("the program in RAM differs from the file, not started")
+        self.w(*FORGET)
         for reg, v in (("primask", 1), ("control", 0), ("xpsr", 0x01000000), ("msp", TOP), ("pc", RAM)): t.write_core_register(reg, v)
         t.resume()
 
@@ -72,6 +74,7 @@ class Chip:
 def image(part):
     b = (HERE / f"build/ram{part}.bin").read_bytes(); s = symbols(part)
     assert s["entry"] == RAM and len(b) <= s["_bss"] - RAM and s["_stack"] == TOP and s["_cap_end"] <= TOP - 1024
+    assert part != 2 or s["_cap_end"] - s["_cap"] >= 3400, "the longest known tester page has 3194 bytes"
     dis = subprocess.run(["arm-none-eabi-objdump", "-d", HERE / f"build/ram{part}.elf"], capture_output=True, text=True, check=True).stdout
     words = [int(l.split()[-1], 16) for l in dis.splitlines() if ".word" in l]; assert len(words) > 20
     assert not [hex(v) for v in words if v >> 20 == 0x080 or v >> 12 == 0x40022], "the program refers to the flash"
@@ -118,7 +121,7 @@ class Fake:                                                         # memory and
 def selftest():
     for part in PARTS: b = image(part); assert len(b) > 8000
     f = Fake(); c = Chip(f); assert c.check() == [] and c.state() is None
-    c.run(b); assert f.on and f.reg["pc"] == RAM and f.reg["msp"] == TOP and f.m[DMA + 8] == 0 and f.log[0] == "halt" and f.log[1:10] == QUIET
+    c.run(b); assert f.on and f.reg["pc"] == RAM and f.reg["msp"] == TOP and f.m[DMA + 8] == 0 and f.log[0] == "halt" and f.log[1:10] == QUIET and FORGET[0] in f.log
     assert struct.pack("<4I", *f.read_memory_block32(RAM, 4)) == b[:16]
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
         assert Chip(Fake(m=m)).check(), m                           # wrong chip, wrong pins, no clock: refused
@@ -142,5 +145,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]; nano = None
     if a[:1] == ["--nano"]: nano, a = a[1], a[2:]
     if a == ["--selftest"]: selftest()
+    elif a[:1] == ["--samples"]: s = symbols(int(a[1])); print((s["_cap_end"] - s["_cap"]) // 2)       # for the model
     elif a in (["check"], ["state"]) or a[:1] == ["run"] and a[1:] in ([str(n)] for n in PARTS): main(*a, nano=nano)
     else: sys.exit(__doc__)

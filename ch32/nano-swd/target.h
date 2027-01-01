@@ -3,7 +3,7 @@
 #include <stdlib.h>
 static int ck = 1, hd = 1, td = 1;                                  /* clock, line released by the probe, line released by the chip */
 static u32 per, mem[5120], dbg[4], tar, csw, sel, rdbuf, ctrl; static int n1, st, pos, req, sticky, wait_n, ready; static u32 sh, regs[32];
-static u32 *cell(u32 a) { if (a >= 0x20000000 && a < 0x20005000) return &mem[(a - 0x20000000) / 4]; if (a >= 0x40000000 && a < 0x40030000) return &per; if (a >= 0xE000EDF0 && a < 0xE000EE00) return &dbg[(a - 0xE000EDF0) / 4]; return 0; }
+static u32 *cell(u32 a) { static u32 aircr; if (a == 0xE000ED0C) return &aircr; if (a >= 0x20000000 && a < 0x20005000) return &mem[(a - 0x20000000) / 4]; if (a >= 0x40000000 && a < 0x40030000) return &per; if (a >= 0xE000EDF0 && a < 0xE000EE00) return &dbg[(a - 0xE000EDF0) / 4]; return 0; }
 static u32 apread(void) {
     u32 *c = cell(tar), v = c ? *c : 0;
     if (tar == 0xE000ED00) { v = 0x411FC231; c = &v; } if (tar == 0xE0042000) { v = 0x20036410; c = &v; } if (!c) sticky = 1; if (tar == 0xE000EDF0) v |= 1u << 16 | (dbg[0] & 2) << 16;
