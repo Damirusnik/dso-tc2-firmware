@@ -322,18 +322,17 @@ static int keys_poll(void)
 
 /* ---------- modes ---------- */
 #if HAS_TESTER
-static u32 enter_t, page_at, page_len, page_t, page_seq, page_code, spi_on; static u8 *const page_buf = (u8 *)_cap;
+static u32 enter_t, page_at, page_len, page_t, page_seq, page_code; static u8 *const page_buf = (u8 *)_cap;
 #define PAGE_MAX ((u32)((u8 *)_cap_end - page_buf))
 static void spi_arm(void)                 /* SPI1 slave, receive only, mode 0, 8 bits, chip select on PA4; DMA channel 2 into page_buf */
 {
     R(DMA + 0x1C) = 0; R(SPI1) = 0; (void)R(SPI1 + 0x0C); (void)R(SPI1 + 8);
     R(DMA + 0x24) = SPI1 + 0x0C; R(DMA + 0x28) = HW(page_buf); R(DMA + 0x20) = PAGE_MAX; R(DMA + 4) = 0xF0; R(DMA + 0x1C) = 1u << 7 | 1;
-    R(SPI1 + 4) = 1; R(SPI1) = 0x0400 | 1u << 6; page_len = 0; spi_on = 1;
+    R(SPI1 + 4) = 1; R(SPI1) = 0x0400 | 1u << 6; page_len = 0;
 }
 /* The MM32 sends a page only after "ok": once when the tester opens, then after every page. Without it the MM32 waits for ever and its watchdog resets both chips after 2 s. */
 static void say(const char *s) { while (*s) uart_put(*s++); }
 static void next_page(void) { spi_arm(); page_at = 0; say("ok\r\n"); }
-static void spi_stop(void) { if (spi_on) { R(SPI1) = 0; R(SPI1 + 4) = 0; R(DMA + 0x1C) = 0; spi_on = 0; } }
 /* the end of a page: as many bytes as its header says, or the line silent for 20 ms */
 static int page_poll(void)
 {
@@ -360,10 +359,9 @@ static void tester_loop(void)
 static int exists(int to) { return to > M_ZERO ? 0 : to == M_TESTER ? HAS_TESTER : to == M_SCOPE ? HAS_SCOPE : to == M_MENU ? HAS_TESTER : PART == 7; }
 static void enter(int to)
 {
-    if (!exists(to)) return;
+    if (!exists(to) || mode == M_TESTER) return;         /* in the tester the MM32 hears only "test" and "ok": the way out is POWER, as with the vendor firmware */
     disarm(); roll_stop();
 #if HAS_TESTER
-    if (mode == M_TESTER && to != M_TESTER) { spi_stop(); mm32(6, 1); wait_ms(20); key_held = key_new = 7; }
     if (to == M_TESTER) { mm32(6, 0); say("test\r\n"); tester_reset(); enter_t = CYC; wait_ms(160); next_page(); }      /* the MM32 turns the key lines into SPI meanwhile */
 #endif
     if (to == M_SCOPE && mode == M_MENU) mm32(6, 1);

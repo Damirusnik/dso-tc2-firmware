@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     /** in the tester the keys of the device itself count */
     private fun enable() { val on = plot.kind != PlotView.Kind.TESTER; for ((n, v) in b) if (n !in setOf("signal", "spectrum", "tester", "more")) { v.isEnabled = on; v.alpha = if (on) 1f else .3f } }
     private fun view(k: PlotView.Kind) {
+        if (k != PlotView.Kind.TESTER && plot.capture?.info?.mode == 2) return say("Из тестера выходят на приборе: выключите и включите его кнопкой POWER")
         val change = (k == PlotView.Kind.TESTER) != (plot.kind == PlotView.Kind.TESTER); plot.kind = k; tabs()
         if (change) { want = if (k == PlotView.Kind.TESTER) 2 else 1; val m = want; jobs.add { it.mode(m) } }
         enable()

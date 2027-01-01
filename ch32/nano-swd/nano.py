@@ -11,6 +11,7 @@ class Nano:
         if sim: p = subprocess.Popen([sim], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0); self.tx = p.stdin.write; self.rx = lambda n: self.exact(p.stdout.read, n)
         else:
             import serial; s = serial.Serial(port, 500000, timeout=1); time.sleep(2); s.reset_input_buffer(); self.tx = s.write; self.rx = lambda n: self.exact(s.read, n)
+        self.failed, self.block = 0, 64
         self.tx(b"V"); v = self.rx(2); assert v == b"N1", f"no probe program in the Nano: {v}"
         self.again(self.attach)
     def exact(self, f, n):
@@ -21,11 +22,11 @@ class Nano:
             b += x
         return b
     def again(self, f):
-        """A transfer fails now and then (long wires, 2 to 3 % while another probe works next to them): connect anew and repeat the same piece."""
+        """A transfer fails now and then (long wires, 2 to 3 % while another probe works next to them): connect anew and repeat, in smaller pieces."""
         for k in range(30):
             try: return f()
             except IOError:
-                self.failed = getattr(self, "failed", 0) + 1
+                self.failed += 1; self.block = max(4, self.block // 2)
                 if k == 29: raise
                 try: self.attach()
                 except IOError: pass
@@ -46,13 +47,13 @@ class Nano:
     def read_memory_block32(self, a, n):
         assert not a & 3; out = []
         def piece(a, k): self.csw(2); self.x(5, a); self.tx(b"R" + bytes([k])); r = self.rx(4 * k + 1); self.ok(r[-1], f"reading {a:08x}"); return struct.unpack(f"<{k}I", r[:-1])
-        while n: k = min(n, 64, (1024 - (a & 1023)) // 4); out += self.again(lambda: piece(a, k)); a += 4 * k; n -= k
+        while n: r = self.again(lambda: piece(a, min(n, self.block, (1024 - (a & 1023)) // 4))); out += r; a += 4 * len(r); n -= len(r)
         return out
     def write_memory_block32(self, a, w):
         assert not a & 3 and not 0x08000000 <= a < 0x08100000 and not 0x1FFF0000 <= a < 0x20000000 and not 0x40022000 <= a < 0x40022400, f"flash is not written: {a:08x}"
         w = list(w)
-        def piece(a, v): self.csw(2); self.x(5, a); self.tx(b"W" + bytes([len(v)]) + struct.pack(f"<{len(v)}I", *v)); self.ok(self.rx(1)[0], f"writing {a:08x}")
-        while w: k = min(len(w), 64, (1024 - (a & 1023)) // 4); self.again(lambda: piece(a, w[:k])); a += 4 * k; w = w[k:]
+        def piece(a, v): self.csw(2); self.x(5, a); self.tx(b"W" + bytes([len(v)]) + struct.pack(f"<{len(v)}I", *v)); self.ok(self.rx(1)[0], f"writing {a:08x}"); return len(v)
+        while w: k = self.again(lambda: piece(a, w[:min(self.block, (1024 - (a & 1023)) // 4)])); a += 4 * k; w = w[k:]
     def read32(self, a): return self.read_memory_block32(a, 1)[0]
     def write32(self, a, v): self.write_memory_block32(a, [v])
     def read_memory_block8(self, a, n): o = a & 3; w = self.read_memory_block32(a - o, (n + o + 3) // 4); return list(struct.pack(f"<{len(w)}I", *w)[o:o + n])

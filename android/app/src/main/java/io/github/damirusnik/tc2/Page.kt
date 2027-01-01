@@ -45,13 +45,33 @@ class Page {
         for ((i, r) in arrayOf(4 to 77, 79 to 159, 161 to 236, 238 to 315).withIndex()) if (i != active) rounded(r.first, 14, r.second, 47, TITLE, true)
         box(0, 48, W - 1, 48, TITLE)
     }
+    /** which two sockets the part sits in: 0 = 1 and 2, 1 = 1 and 3, 2 = 2 and 3 */
+    private var pair = 1
+    private fun middle() = if (pair == 0) 88 else if (pair == 2) 232 else 160
+    private fun wires(half: Int, y: Int) {
+        if (pair > 2) return
+        val a = if (pair == 2) 160 else 16; val e = if (pair == 0) 160 else 304; val m = middle()
+        box(a - 1, y, m - half, y + 2, GREEN); box(m + half - 1, y, e + 1, y + 2, GREEN); box(a - 1, y, a + 1, 205, GREEN); box(e - 1, y, e + 1, 205, GREEN)
+    }
+    /** a diode is a letter with short wires of its own, a transistor one of 96 dots: join them to the numbers beside them */
+    private fun leads(o: Obj, b: ByteArray) {
+        if (o.name.size == 2 && o.size == 32 && o.fg == GREEN && o.name[0] < 0 && o.y < 180) { pair = if (o.x < 108) 0 else if (o.x > 180) 2 else 1; wires(16, o.y + 15) }
+        if (o.name.size == 1 && o.size == 96 && o.x in 41..95 && o.y in 5..139) {
+            fun dot(row: Int, k: Int) = b[o.dots + row * 6 + k / 8].toInt() and (0x80 shr k % 8) != 0
+            var k = 0; while (k < 47 && !dot(0, k)) k++
+            box(32, o.y + 47, o.x - 1, o.y + 49, GREEN); box(o.x + k, o.y - 3, 143, o.y - 1, GREEN)
+            k = 47; while (k > 0 && !dot(95, k)) k--
+            box(o.x + k - 1, o.y + 96, 143, o.y + 98, GREEN)
+        }
+    }
     private fun symbol(code: Int) {
+        val m = middle()
         when (code) {
-            4 -> { box(92, 164, 116, 166, GREEN); box(203, 164, 227, 166, GREEN); for (i in 0..2) frame(116 + i, 150 + i, 203 - i, 180 - i, GREEN) }
-            5 -> { box(92, 164, 152, 166, GREEN); box(167, 164, 227, 166, GREEN); box(150, 144, 153, 186, GREEN); box(166, 144, 169, 186, GREEN) }
+            4 -> { wires(44, 164); for (i in 0..2) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN) }
+            5 -> { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN) }
             6 -> {
-                val arc = intArrayOf(8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0); box(92, 148, 120, 150, GREEN); box(200, 148, 227, 150, GREEN)
-                for (k in 0..3) for (j in 0..11) { val x = 120 + 20 * k; val a = arc[j]; val e = (if (j > 0) arc[j - 1] + 1 else 10).coerceIn(a + 3, maxOf(a + 3, 10)).coerceAtMost(10); if (e > a) { box(x + a, 139 + j, x + e - 1, 139 + j, GREEN); box(x + 20 - e, 139 + j, x + 19 - a, 139 + j, GREEN) } }
+                val arc = intArrayOf(8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0); wires(40, 148)
+                for (k in 0..3) for (j in 0..11) { val x = m - 40 + 20 * k; val a = arc[j]; val e = (if (j > 0) arc[j - 1] + 1 else 10).coerceIn(a + 3, maxOf(a + 3, 10)).coerceAtMost(10); if (e > a) { box(x + a, 139 + j, x + e - 1, 139 + j, GREEN); box(x + 20 - e, 139 + j, x + 19 - a, 139 + j, GREEN) } }
             }
         }
     }
@@ -76,7 +96,7 @@ class Page {
             if (code <= 2) {
                 box(84, 156, 283, 231, SOCKET); for (r in 0..1) for (i in 0..6) { val x = (if (i < 3) 96 else 100) + 24 * i; frame(x, 163 + 31 * r, x + 20, 192 + 31 * r, TITLE) }
                 box(44, 225, 83, 229, TITLE); rounded(22, 219, 46, 233, SOCKET, false)
-            } else symbol(code)
+            } else { pair = if (raw.last().toInt() and 255 == o.size) raw[raw.size - 2].toInt() and 255 else 1; symbol(code) }
             shown = code
         } else if (tab >= 0) {
             if (shown != 32 + tab || tab == 1) { tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL, false) }
@@ -89,7 +109,7 @@ class Page {
             if (item == 5 || item == 6) { frame(198, 64, 232, 112, 0xBC40); for (i in 0..2) box(205 + 10 * i, 113, 206 + 10 * i, 190, 0xBC40) }
             if (item == 3) frame(190, 144, 293, 160, OUTLINE)
         }
-        for (a in o) if (a.fill) box(a.x, a.y, a.x2, a.y2, a.fg) else glyphs(a, raw)
+        for (a in o) if (a.fill) box(a.x, a.y, a.x2, a.y2, a.fg) else { if (shown in 3..13) leads(a, raw); glyphs(a, raw) }
         return true
     }
     /** the texts in reading order, without the pictures that are letters too */

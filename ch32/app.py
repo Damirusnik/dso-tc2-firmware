@@ -164,6 +164,7 @@ def window():
             w.grid(row=0, column=k, sticky="we", padx=1); B[name] = w
     key = lambda c: lambda: link.press(c)
     def view(v):
+        if st["view"] == "tester" and v != "tester" and (st["data"] and st["data"][0]["mode"] == 2): return say("Из тестера выходят на приборе: выключите и включите его кнопкой POWER")
         change = (v == "tester") != (st["view"] == "tester"); st["view"] = v
         if change: st["want"] = m = 2 if v == "tester" else 1; link.call(lambda s: pc.block(s, f"o {m}", b"o"))
         redraw()

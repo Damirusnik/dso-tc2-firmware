@@ -122,7 +122,7 @@ static void script(void)
     spin = 700; spik = 0; spi_t0 = now; f = S.pages; WAIT(300); SIM_CHECK(S.pages == f + 1 && S.page_err >= 1, "broken-off page"); page_send("parts/002.bin"); WAIT(200); SIM_CHECK(S.pages == f + 2 && spi_lost == 0, "page after a broken one");
     ask("d"); WAIT(50); { const struct info *z = (void *)(answer('d') + 1); SIM_CHECK(z->mode == M_TESTER && z->n == 0, "data in the tester"); }
 #if FULL
-    ask("o 1"); WAIT(300); answer('o'); SIM_CHECK(mode == M_SCOPE && !tester_line() && f_mode == 1, "back to the scope: %d", mode); sg.kind = 1; sg.pp = 1000; WAIT(300); SIM_CHECK(near2(m.freq_hz, 1000, .01), "scope works again: %u Hz", m.freq_hz);
+    ulogn = 0; ask("o 1"); WAIT(300); answer('o'); SIM_CHECK(mode == M_TESTER && !ulogn, "the tester is left only with POWER: %d, %u bytes", mode, ulogn);
 #endif
 #endif
     SIM_CHECK(!lcd_bad, "display: %u bad settings", lcd_bad);

@@ -86,7 +86,7 @@ assertTrue(c.info.trig > 0)
             d.data(">"); Thread.sleep(400); c = d.data(""); assertEquals(500, c.info.tbUs); d.generator(7, 30); d.data("a"); Thread.sleep(4000); c = d.data(""); assertEquals(7, c.info.khz); assertEquals(1000.0, c.info.freq.toDouble(), 10.0)
             var last = 0.0; val r = d.record(1.0, 100) { last = it; true }; assertEquals(0, r.error); assertEquals(1.0, r.volts.size / r.rate, .01); assertTrue(last > .9); assertEquals(1.65, r.volts.max(), .05); var up = 0; for (k in 1 until r.volts.size) if (r.volts[k - 1] < 0 && r.volts[k] >= 0) up++; assertEquals(1000, up, 3)
             val w = Tc2.wav(r); assertEquals(44 + 2 * r.volts.size, w.size); val cut = d.record(20.0, 300) { it < .02 }; assertEquals(2, cut.error); assertFalse(d.zero())                   // the signal is on
-            c = d.data(""); assertEquals(1, c.info.mode); d.mode(2); Thread.sleep(2300); val (n, raw) = d.page(0); assertTrue(n >= 2); assertEquals("506.5Ω", Page().texts(raw!!)[1]); assertNull(d.page(n).second); d.mode(1); Thread.sleep(500); assertEquals(1000.0, d.data("").info.freq.toDouble(), 10.0)
+            c = d.data(""); assertEquals(1, c.info.mode); d.mode(2); Thread.sleep(2300); val (n, raw) = d.page(0); assertTrue(n >= 2); assertEquals("506.5Ω", Page().texts(raw!!)[1]); assertNull(d.page(n).second); d.mode(1); Thread.sleep(500); assertEquals(2, d.data("").info.mode)      // left only with POWER on the device
         } finally { p.close() }
     }
     private fun assertEquals(a: Int, b: Int, d: Int) = assertTrue("$a, not $b", abs(a - b) <= d)
@@ -98,8 +98,9 @@ assertTrue(c.info.trig > 0)
             fun find(v: View): View? = if (v is android.widget.TextView && v.text == t && v.hasOnClickListeners()) v else if (v is android.view.ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) } else null
             find(root())!!.performClick()
         }
+        fun hasText(t: String, v: View = root()): Boolean = v is android.widget.TextView && v.text.contains(t) || v is android.view.ViewGroup && (0 until v.childCount).any { hasText(t, v.getChildAt(it)) }
         shot(root(), 1080, 2200, "0-no-cable"); a.work { SimPipe() }; wait(3500); shot(root(), 1080, 2200, "1-signal"); press("Спектр"); wait(300); shot(root(), 1080, 2200, "2-spectrum")
-        press("Тестер"); wait(3500); shot(root(), 1080, 2200, "3-tester"); press("Сигнал"); wait(1500); shot(root(), 1080, 2200, "5-back")
-        a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); assertTrue(a.findViewById<View>(android.R.id.content) != null); life.pause().stop().destroy()      // closes the cable, and the simulator with it
+        press("Сигнал"); wait(300); a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); assertTrue(a.findViewById<View>(android.R.id.content) != null)
+        a.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT; a.build(); press("Тестер"); wait(3500); shot(root(), 1080, 2200, "3-tester"); press("Сигнал"); wait(700); shot(root(), 1080, 2200, "5-stays"); assertTrue(hasText("POWER")); life.pause().stop().destroy()      // closes the cable, and the simulator with it
     }
 }

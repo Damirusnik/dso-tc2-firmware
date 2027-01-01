@@ -181,17 +181,22 @@ class Page:
                 if i != t: d.rounded_rectangle((x1, 14, x2, 47), 6, blue, corners=(True, True, False, False))
             d.line((0, 48, 319, 48), blue)
         panel = lambda: d.rounded_rectangle((188, 56, 300, 232), 6, col(0x2945))
+        pair = raw[-2] if raw[-1] == len(o) else 1; m = {0: 88, 2: 232}.get(pair, 160)          # which two sockets the part sits in
+        def wires(half, y, pair=pair):
+            if pair > 2: return
+            m, a, b = ((88, 16, 160), (160, 16, 304), (232, 160, 304))[pair]
+            for r in ((a - 1, y, m - half, y + 2), (m + half - 1, y, b + 1, y + 2), (a - 1, y, a + 1, 205), (b - 1, y, b + 1, 205)): d.rectangle(r, green)
         if 1 <= code < 14 and tab < 0:
             d.rectangle((0, 0, 319, 39), blue); d.rectangle((0, 40, 319, 239), 0)
             if code < 3:
                 d.rectangle((84, 156, 283, 231), col(0x7FFF)); d.line((44, 227, 83, 227), blue, 5); d.ellipse((22, 219, 46, 233), col(0x7FFF))
                 for r in range(2):
                     for i in range(7): x = (96 if i < 3 else 100) + 24 * i; d.rectangle((x, 163 + 31 * r, x + 20, 192 + 31 * r), None, blue)
-            if code == 4: d.line((92, 165, 227, 165), green, 3); d.rectangle((116, 150, 203, 180), 0, green, 3)
-            if code == 5: d.line((92, 165, 152, 165), green, 3); d.line((167, 165, 227, 165), green, 3); d.line((151, 144, 151, 186), green, 4); d.line((168, 144, 168, 186), green, 4)
+            if code == 4: wires(44, 164); d.rectangle((m - 44, 150, m + 43, 180), 0, green, 3)
+            if code == 5: wires(8, 164); d.rectangle((m - 10, 144, m - 7, 186), green); d.rectangle((m + 6, 144, m + 9, 186), green)
             if code == 6:
-                d.line((92, 149, 120, 149), green, 3); d.line((200, 149, 227, 149), green, 3)
-                for k in range(4): d.arc((120 + 20 * k, 139, 139 + 20 * k, 160), 180, 360, green, 3)
+                wires(40, 148)
+                for k in range(4): d.arc((m - 40 + 20 * k, 139, m - 21 + 20 * k, 160), 180, 360, green, 3)
             self.shown = code
         elif tab >= 0:
             if self.shown != 32 + tab or tab == 1: head(tab); tab == 1 and panel()
@@ -205,7 +210,11 @@ class Page:
             if item in (5, 6): d.rectangle((198, 64, 232, 112), None, col(0xBC40)); [d.line((205 + 10 * k, 113, 205 + 10 * k, 190), col(0xBC40), 2) for k in range(3)]
         for a in o:
             if a[0] == "Fill": d.rectangle(a[1:5], col(a[5])); continue
-            x = a[2]
+            t, s, x, y, fg = a[:5]
+            if 3 <= self.shown < 14 and len(t) == 2 and s == 32 and fg == 0x07E0 and t[0] >= 0x80 and y < 180: wires(16, y + 15, 0 if x < 108 else 2 if x > 180 else 1)         # a diode
+            if 3 <= self.shown < 14 and len(t) == 1 and s == 96 and 40 < x < 96 and 4 < y < 140:                                                                             # a transistor
+                row = lambda j: f"{int.from_bytes(a[6][0][1][6 * j:6 * j + 6], 'big'):048b}"; up, low = row(0).find("1"), row(95).rfind("1")
+                for r in ((32, y + 47, x - 1, y + 49), (x + (up if up >= 0 else 47), y - 3, 143, y - 1), (x + max(low, 0) - 1, y + 96, 143, y + 98)): r[0] <= r[2] and r[3] < 240 and d.rectangle(r, green)
             for w, g in a[6]: self.im.paste(col(a[5]), (x, a[3], x + w, a[3] + a[1])); self.im.paste(col(a[4]), (x, a[3]), Image.frombytes("1", (w, a[1]), g)); x += w
         return True
 

@@ -46,15 +46,36 @@ static void sockets(void)                          /* 2 x 7 contacts, the texts 
     for (int r = 0; r < 2; r++) for (int i = 0; i < 7; i++) { int x = (i < 3 ? 96 : 100) + 24 * i, y = 163 + 31 * r; frame(x, y, x + 20, y + 29, TITLE); }
     box(44, 225, 83, 229, TITLE); rounded(22, 219, 46, 233, SOCKET, 0);
 }
-/* symbols between the numbers 1 and 3; the page does not say which sockets the part sits in, so nothing leads to the numbers */
+/* The byte before the number of objects says where a part with two leads sits: 0 = sockets 1 and 2, 1 = 1 and 3, 2 = 2 and 3 (0 and 1 seen on the device, 2 follows from them).
+ * The symbol stands between the two numbers, a wire goes from each end down to its number. */
+static int pair; static const short num[3] = { 16, 160, 304 };
+static int middle(void) { return pair == 0 ? 88 : pair == 2 ? 232 : 160; }
+static void wires(int half, int y)
+{
+    if (pair > 2) return;
+    int a = num[pair == 2], b = num[pair ? 2 : 1], m = middle();
+    box(a - 1, y, m - half, y + 2, GREEN); box(m + half - 1, y, b + 1, y + 2, GREEN); box(a - 1, y, a + 1, 205, GREEN); box(b - 1, y, b + 1, 205, GREEN);
+}
 static void symbol(int code)
 {
-    if (code == PG_RESISTOR) { box(92, 164, 116, 166, GREEN); box(203, 164, 227, 166, GREEN); for (int i = 0; i < 3; i++) frame(116 + i, 150 + i, 203 - i, 180 - i, GREEN); }
-    if (code == PG_CAPACITOR) { box(92, 164, 152, 166, GREEN); box(167, 164, 227, 166, GREEN); box(150, 144, 153, 186, GREEN); box(166, 144, 169, 186, GREEN); }
+    int m = middle();
+    if (code == PG_RESISTOR) { wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN); }
+    if (code == PG_CAPACITOR) { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN); }
     if (code == PG_INDUCTOR) {                     /* between the two values: four arcs */
         static const u8 arc[12] = { 8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0 };
-        box(92, 148, 120, 150, GREEN); box(200, 148, 227, 150, GREEN);
-        for (int k = 0; k < 4; k++) for (int j = 0; j < 12; j++) { int x = 120 + 20 * k, y = 139 + j, a = arc[j], b = j ? arc[j - 1] + 1 : 10; if (b < a + 3) b = a + 3; if (b > 10) b = 10; box(x + a, y, x + b - 1, y, GREEN); box(x + 20 - b, y, x + 19 - a, y, GREEN); }
+        wires(40, 148);
+        for (int k = 0; k < 4; k++) for (int j = 0; j < 12; j++) { int x = m - 40 + 20 * k, y = 139 + j, a = arc[j], b = j ? arc[j - 1] + 1 : 10; if (b < a + 3) b = a + 3; if (b > 10) b = 10; box(x + a, y, x + b - 1, y, GREEN); box(x + 20 - b, y, x + 19 - a, y, GREEN); }
+    }
+}
+/* a diode is a letter of the page with its own short wires, a transistor one of 96 dots: join them to the numbers beside them */
+static void leads(const struct obj *o)
+{
+    if (o->len == 2 && o->size == 32 && o->fg == GREEN && o->name[0] >= 0x80 && o->y < 180) { pair = o->x < 108 ? 0 : o->x > 180 ? 2 : 1; wires(16, o->y + 15); }
+    if (o->len == 1 && o->size == 96 && o->x > 40 && o->x < 96 && o->y > 4 && o->y < 140) {
+        int k = 0; while (k < 47 && !(o->dots[k / 8] & 0x80 >> k % 8)) k++;             /* the upper lead */
+        box(32, o->y + 47, o->x - 1, o->y + 49, GREEN); box(o->x + k, o->y - 3, 143, o->y - 1, GREEN);
+        for (k = 47; k && !(o->dots[95 * 6 + k / 8] & 0x80 >> k % 8);) k--;             /* and the lower one */
+        box(o->x + k - 1, o->y + 96, 143, o->y + 98, GREEN);
     }
 }
 static void tabs(int active)
@@ -86,7 +107,7 @@ int tester_page(int code, const u8 *p, unsigned n)
     if (!count) return -1;
     if (code >= PG_TESTING && code < PG_MENU && tab < 0) {                            /* a result: a new screen every time */
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
-        if (code <= PG_FAIL) sockets(); else symbol(code);
+        pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
@@ -99,7 +120,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         if (item == 3) frame(190, 144, 293, 160, OUTLINE);
         shown = 64 + item;
     }
-    for (at = 0; (k = next(p + at, n - at, &o)); at += k) { if (o.fill) box(o.x, o.y, o.x2, o.y2, o.fg); else glyphs(&o); }
+    for (at = 0; (k = next(p + at, n - at, &o)); at += k) { if (o.fill) box(o.x, o.y, o.x2, o.y2, o.fg); else { if (shown > PG_FAIL && shown < PG_MENU) leads(&o); glyphs(&o); } }
     return good ? count : -1 - count;
 }
 int tester_battery(const u8 *p, unsigned n)
