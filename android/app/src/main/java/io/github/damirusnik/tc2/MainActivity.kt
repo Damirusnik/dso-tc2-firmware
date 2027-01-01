@@ -23,14 +23,25 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.ceil
+
+/** Parts of the app that the program in the device has no code for, and a line about it. `name` is its answer to i; the trials in RAM are called ram1, ram2, ram4, ram8 */
+fun missing(name: String): Pair<Set<String>, String> {
+    val p = Regex(" ram(\\d+)").find(name)?.groupValues?.get(1)?.toInt() ?: return emptySet<String>() to ""
+    val off = listOf(Triple("осциллографа", "signal spectrum run t- time t+ v- volt v+ ac x10 edge l+ l- p+ p- home", 13), Triple("тестера", "tester", 2), Triple("автонастройки", "auto", 1),
+        Triple("режимов запуска", "mode", 4), Triple("калибровки", "zero", 1), Triple("записи", "rec", 8)).filter { p and it.third == 0 }
+    return off.flatMap { it.second.split(" ") }.toSet() to if (off.isEmpty()) "" else "Пробная программа $p: в ней нет " + off.joinToString { it.first }
+}
 
 class MainActivity : Activity() {
     private lateinit var plot: PlotView
@@ -67,9 +78,10 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); build() }
 
     /* ---------- screen ---------- */
-    private fun button(name: String, text: String, wide: Float = 1f, tap: (() -> Unit)?): TextView = TextView(this).apply {
+    private fun button(name: String, text: String, wide: Float = 1f, tap: (() -> Unit)?) = key(text, wide, tap).also { b[name] = it }
+    private fun key(text: String, wide: Float = 1f, tap: (() -> Unit)?): TextView = TextView(this).apply {
         this.text = text; textSize = 15f; gravity = Gravity.CENTER; setTextColor(PlotView.INK); minHeight = (44 * dp).toInt(); maxLines = 1; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, wide).apply { val m = (2 * dp).toInt(); setMargins(m, m, m, m) }
-        if (tap == null) textSize = 13f else { look(this, false); setOnClickListener { tap() } }; b[name] = this
+        if (tap == null) textSize = 13f else { look(this, false); setOnClickListener { tap() } }
     }
     private fun look(v: TextView, on: Boolean) { v.background = GradientDrawable().apply { cornerRadius = 6 * dp; setColor(if (on) 0xFF185AC8.toInt() else 0xFF16202A.toInt()) } }
     private fun row(vararg v: View) = LinearLayout(this).apply { v.forEach { addView(it) } }
@@ -78,7 +90,7 @@ class MainActivity : Activity() {
         val side = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding((4 * dp).toInt(), (2 * dp).toInt(), (4 * dp).toInt(), (4 * dp).toInt())
             addView(row(button("signal", "Сигнал") { view(PlotView.Kind.SIGNAL) }, button("spectrum", "Спектр") { view(PlotView.Kind.SPECTRUM) }, button("tester", "Тестер") { view(PlotView.Kind.TESTER) }))
-            addView(row(button("run", "Стоп") { keys.append('_') }, button("auto", "Авто") { keys.append('a') }, button("more", "Ещё") { more() }))
+            addView(row(button("run", "Стоп") { keys.append('_') }, button("auto", "Авто") { keys.append('a') }, button("more", "Ещё") { if (recording) recording = false else more() }))
             addView(row(button("t-", "−") { keys.append('<') }, button("time", "", 1.7f, null), button("t+", "+") { keys.append('>') }, button("v-", "−") { keys.append('+') }, button("volt", "", 1.5f, null), button("v+", "+") { keys.append('-') }))
             addView(row(button("ac", "AC") { keys.append('c') }, button("x10", "X1") { keys.append('x') }, button("mode", "АВТО") { keys.append('r') }, button("edge", "Фронт") { keys.append('e') }))
             addView(row(button("l+", "Ур ▲") { keys.append('H') }, button("l-", "Ур ▼") { keys.append('J') }, button("p+", "Луч ▲") { keys.append('P') }, button("p-", "Луч ▼") { keys.append('O') }, button("home", "0") { keys.append('h') }))
@@ -94,7 +106,11 @@ class MainActivity : Activity() {
     }
     private fun tabs() { look(b["signal"]!!, plot.kind == PlotView.Kind.SIGNAL); look(b["spectrum"]!!, plot.kind == PlotView.Kind.SPECTRUM); look(b["tester"]!!, plot.kind == PlotView.Kind.TESTER) }
     /** in the tester the keys of the device itself count */
-    private fun enable() { val on = plot.kind != PlotView.Kind.TESTER; for ((n, v) in b) if (n !in setOf("signal", "spectrum", "tester", "more")) { v.isEnabled = on; v.alpha = if (on) 1f else .3f } }
+    private fun enable() {
+        val off = missing(program).first; val keys = plot.kind != PlotView.Kind.TESTER
+        for ((n, v) in b) { val on = n == "more" || !recording && n !in off && (keys || n in setOf("signal", "spectrum", "tester")); v.isEnabled = on; v.alpha = if (on) 1f else .3f }
+        b["more"]?.let { it.text = if (recording) "Стоп записи" else "Ещё"; look(it, recording) }
+    }
     private fun view(k: PlotView.Kind) {
         if (k != PlotView.Kind.TESTER && plot.capture?.info?.mode == 2) return say("Из тестера выходят на приборе: выключите и включите его кнопкой POWER")
         val change = (k == PlotView.Kind.TESTER) != (plot.kind == PlotView.Kind.TESTER); plot.kind = k; tabs()
@@ -113,28 +129,36 @@ class MainActivity : Activity() {
     fun show(raw: ByteArray) { if (plot.page.draw(raw)) { plot.pageSeen = true; plot.invalidate(); say(plot.page.texts(raw).joinToString("  ")) } }
     private fun say(t: String) { status.text = t }
     private fun more() {
-        val items = arrayOf("Генератор…", "Запись без пропусков…", "Сохранить снимок (CSV)", "Сохранить картинку", "Калибровка нуля…")
-        AlertDialog.Builder(this).setItems(items) { _, k -> when (k) { 0 -> generator(); 1 -> record(); 2 -> table(); 3 -> picture(); 4 -> zero() } }.show()
+        val off = missing(program).first
+        val items = listOf<Triple<String, String, () -> Unit>>(Triple("", "Генератор…", ::generator), Triple("rec", "Запись без пропусков…", ::record), Triple("", "Сохранить снимок (CSV)", ::table), Triple("", "Сохранить картинку", ::picture), Triple("zero", "Калибровка нуля…", ::zero)).filter { it.first !in off }
+        AlertDialog.Builder(this).setItems(items.map { it.second }.toTypedArray()) { _, k -> items[k].third() }.show()
     }
-    private fun ask(title: String, a: String, av: String, c: String, cv: String, ok: (Int, Int) -> Unit) {
-        fun field(hint: String, v: String) = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText(v); this.hint = hint }
-        fun label(t: String) = TextView(this).apply { text = t; setTextColor(PlotView.DIM) }
-        val x = field(a, av); val y = field(c, cv); val pad = (20 * dp).toInt(); val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0); addView(label(a)); addView(x); addView(label(c)); addView(y) }
-        AlertDialog.Builder(this).setTitle(title).setView(v).setNegativeButton("Отмена", null).setPositiveButton("OK") { _, _ -> val p = x.text.toString().toIntOrNull(); val q = y.text.toString().toIntOrNull(); if (p != null && q != null) ok(p, q) else say("Нужны числа") }.show()
+    /** two numbers side by side, with − and + (hold to go on); the keyboard must not cover the rest of the dialog when the phone lies on its side */
+    private fun ask(title: String, a: String, av: Int, steps: Iterable<Int>, c: String, cv: Int, steps2: Iterable<Int>, ok: (Int, Int) -> Unit) {
+        if (worker == null) return say("Прибор не подключён")
+        fun field(v: Int) = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER; imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN; gravity = Gravity.CENTER; setSelectAllOnFocus(true); setText("$v"); layoutParams = LinearLayout.LayoutParams(0, -2, 1.2f) }
+        fun step(t: String, e: EditText, l: Iterable<Int>, up: Boolean): View {
+            fun go() { val n = e.text.toString().toIntOrNull() ?: l.first(); e.setText("${if (up) l.firstOrNull { it > n } ?: l.last() else l.lastOrNull { it < n } ?: l.first()}") }
+            return key(t) { go() }.apply { setOnLongClickListener { object : Runnable { override fun run() { if (isPressed) { go(); postDelayed(this, 70) } } }.run(); true } }
+        }
+        fun column(t: String, e: EditText, l: Iterable<Int>) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; layoutParams = LinearLayout.LayoutParams(0, -1, 1f); val m = (6 * dp).toInt(); setPadding(m, 0, m, 0)
+            addView(TextView(context).apply { text = t; setTextColor(PlotView.DIM); gravity = Gravity.CENTER }); addView(row(step("−", e, l, false), e, step("+", e, l, true)))
+        }
+        val x = field(av); val y = field(cv); val pad = (10 * dp).toInt(); val v = row(column(a, x, steps), column(c, y, steps2)).apply { setPadding(pad, pad, pad, 0) }
+        AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(v) }).setNegativeButton("Отмена", null).setPositiveButton("OK") { _, _ -> val p = x.text.toString().toIntOrNull(); val q = y.text.toString().toIntOrNull(); if (p != null && q != null) ok(p, q) else say("Нужны числа") }.show()
     }
-    private fun generator() = ask("Генератор, 5 В", "Частота, кГц (1–80)", "${plot.capture?.info?.khz ?: 1}", "Заполнение, % (0–100)", "${plot.capture?.info?.dutyOut ?: 50}") { f, d ->
+    private fun generator() = ask("Генератор, 5 В", "Частота, кГц (1–80)", plot.capture?.info?.khz ?: 1, 1..80, "Заполнение, % (0–100)", plot.capture?.info?.dutyOut ?: 50, 0..100 step 5) { f, d ->
         if (f in 1..80 && d in 0..100) { jobs.add { it.generator(f, d) }; say("Генератор: $f кГц, $d %") } else say("Генератор: от 1 до 80 кГц, от 0 до 100 %")
     }
     private fun record() {
-        if (recording) { recording = false; return }
-        if (" ram" in program && " ram8" !in program) return say("В этой пробной программе записи нет, она в программе 8")
-        ask("Запись без пропусков", "Длительность, с (1–120)", "10", "Частота выборки, кГц (36–530)", "140") { s, f ->
+        ask("Запись без пропусков", "Длительность, с (1–120)", 10, listOf(1, 2, 5, 10, 20, 30, 60, 120), "Отсчётов, тыс./с (36–530)", 143, Tc2.RATES.map { ceil(it.first / 1000).toInt() }.filter { it in 36..530 }.distinct().sorted()) { s, f ->
             if (s !in 1..120 || f !in 36..530) { say("От 1 до 120 с, от 36 до 530 кГц"); return@ask }
-            recording = true; jobs.add { d ->
+            recording = true; enable(); say("Запись…"); jobs.add { d ->
                 try {
-                    val r = d.record(s.toDouble(), f) { p -> runOnUiThread { say("Запись: ${(p * 100).toInt()} %, «Ещё» → «Запись» останавливает") }; recording }
+                    val r = d.record(s.toDouble(), f) { p -> runOnUiThread { say("Запись: ${(p * 100).toInt()} %") }; recording }
                     val n = save("wav", "audio/x-wav", Tc2.wav(r)); runOnUiThread { say("$n: ${String.format(Locale.US, "%.2f", r.volts.size / r.rate)} с, ${String.format(Locale.US, "%.1f", r.rate / 1000)} кГц, полная шкала ${unit(r.fullScale, "В")}" + if (r.error == 1) ". Остановлено: телефон не успевает, возьмите частоту ниже" else "") }
-                } finally { recording = false }
+                } finally { recording = false; runOnUiThread { enable() } }
             }
         }
     }
@@ -158,7 +182,7 @@ class MainActivity : Activity() {
         if (!usb.hasPermission(d)) { say("Разрешите доступ к прибору"); usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, Intent(PERMISSION).setPackage(packageName), PendingIntent.FLAG_MUTABLE)); return }
         work { UsbPipe(usb, d) }
     }
-    private fun lost(t: String) { stop(); plot.capture = null; plot.hint = t; say("") }
+    private fun lost(t: String) { stop(); plot.capture = null; plot.hint = t; program = ""; enable(); say("") }
     private fun stop() { worker = null; pipe?.close(); pipe = null }
     /** everything that talks to the device runs here, one thing after the other */
     fun work(open: () -> Pipe) {
@@ -167,7 +191,7 @@ class MainActivity : Activity() {
             var fails = 0
             while (worker === t) {
                 try {
-                    val p = open(); pipe = p; val d = Tc2(p); p.drain(); val name = d.name(); program = name; if (" ram16" in name) throw IOException("в приборе пробная программа 16, она для PulseView"); runOnUiThread { say(name.substringBefore(" resets")) }
+                    val p = open(); pipe = p; val d = Tc2(p); p.drain(); val name = d.name(); program = name; if (" ram16" in name) throw IOException("в приборе пробная программа 16, она для PulseView"); runOnUiThread { enable(); say(missing(name).second.ifEmpty { name.substringBefore(" resets") }) }
                     var seen = 0; var last = -1; var state = -1; var first = true; fails = 0
                     while (worker === t) {
                         val j = jobs.poll(); if (j != null) { j(d); continue }

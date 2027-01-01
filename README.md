@@ -18,7 +18,7 @@ affiliated with FNIRSI.
 Oscilloscope and screens for the chip that is in every DSO-TC2. **Not a release:** on the device it runs only as trials in RAM, which are gone
 after power-off, each with a part of the functions because 20 KB are too little for all. Checked that way on one unit: volts, zero calibration, autoset,
 trigger modes, slow sweep, generator, menu, pages of the component tester, USB with the window on the computer, PulseView, recording without gaps
-(265 kS/s with 16 bits or 529 kS/s with 8 bits). **Not checked yet:** the flash build on a chip of its own, and the phone app on a phone.
+(265 kS/s with 16 bits or 529 kS/s with 8 bits). The phone app works with it too. **Not checked yet:** the flash build on a chip of its own.
 
 **Flashing replaces the stock firmware for good.** The chip is read protected, lifting the protection erases it, and we know of no
 copy. The flash build is meant for a separate CH32F103C8T6.
@@ -47,7 +47,8 @@ stops after each one. From the command line, ten pictures:
 ## android/
 
 Kotlin, Android 10 or newer, no permissions except access to the USB device. Shows signal, spectrum and tester pages, records without
-gaps to WAV. Tested against the simulator only. Build: put the path of the Android SDK into `android/local.properties`
+gaps to WAV. Checked on a Galaxy S21 (Android 15) with trial 8: signal, spectrum, generator, all keys, recordings at 132 and 529 kS/s. The tester pages are checked
+against the simulator only. Build: put the path of the Android SDK into `android/local.properties`
 (`sdk.dir=...`), then `./gradlew testDebugUnitTest assembleDebug` in `android/`. The phone has to be the USB host (OTG adapter).
 
 ## tester/

@@ -45,6 +45,10 @@ class AppTest {
     @Test fun numbersAreWrittenWithThreeDigits() {
         for ((v, want) in listOf(1234.5 to "1,23 кВ", .0123 to "12,3 мВ", 0.0 to "0 В", -3.3 to "-3,30 В", 999.7 to "1,00 кВ", 50000.0 to "50,0 кВ", 5e-6 to "5,00 мкВ")) assertEquals(want, unit(v, "В"))
     }
+    @Test fun theAppKnowsWhatATrialCannotDo() {
+        assertEquals(emptySet<String>() to "", missing("DSO-TC2 0.2 ch32 flash mhz=72")); val (off, t) = missing("DSO-TC2 0.2 ch32 ram8 nmax=1000"); assertEquals(setOf("tester", "auto", "mode", "zero"), off); assertTrue(t.contains("тестера"))
+        assertTrue("signal" in missing("x ram2 y").first && "tester" !in missing("x ram2 y").first); assertTrue("mode" !in missing("x ram4 y").first && "rec" in missing("x ram4 y").first)
+    }
     @Test fun spectrumFindsBothLines() {
         val r = 1e5; val s = spectrum(DoubleArray(8192) { 1.5 + 2 * sin(2 * PI * 7013 * it / r) + .1 * sin(2 * PI * 21039 * it / r) }, r)!!
         assertEquals(2, s.lines.size); assertEquals(7013.0, s.lines[0].hz, 3.0); assertEquals(21039.0, s.lines[1].hz, 3.0); assertEquals(1.414, s.lines[0].volts, .06); assertEquals(.0707, s.lines[1].volts, .004)
@@ -106,7 +110,14 @@ assertTrue(c.info.trig > 0)
         }
         fun hasText(t: String, v: View = root()): Boolean = v is android.widget.TextView && v.text.contains(t) || v is android.view.ViewGroup && (0 until v.childCount).any { hasText(t, v.getChildAt(it)) }
         shot(root(), 1080, 2200, "0-no-cable"); a.work { SimPipe() }; wait(3500); shot(root(), 1080, 2200, "1-signal"); press("Спектр"); wait(300); shot(root(), 1080, 2200, "2-spectrum")
-        press("Сигнал"); wait(300); a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); assertTrue(a.findViewById<View>(android.R.id.content) != null)
+        press("Сигнал"); wait(300); a.resources.configuration.orientation = Configuration.ORIENTATION_LANDSCAPE; a.build(); wait(500); shot(root(), 2200, 1000, "4-wide"); press("Стоп"); wait(500); press("Пуск"); wait(500)
+        fun dialog() = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        fun all(v: View): List<View> = listOf(v) + if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else listOf()
+        fun choose(k: Int): List<View> { press("Ещё"); ui.idle(); val l = dialog().listView; l.performItemClick(l, k, k.toLong()); ui.idle(); return all(dialog().window!!.decorView) }
+        fun fields(v: List<View>) = v.filterIsInstance<android.widget.EditText>().map { it.text.toString() }
+        fun tap(v: List<View>, t: String, k: Int) = v.filterIsInstance<android.widget.TextView>().filter { it.text == t && it.hasOnClickListeners() }[k].performClick()
+        var v = choose(0); assertEquals(listOf("1", "50"), fields(v)); repeat(3) { tap(v, "+", 0) }; tap(v, "−", 0); tap(v, "−", 1); assertEquals(listOf("3", "45"), fields(v)); dialog().getButton(-1).performClick(); wait(700); v = choose(0); assertEquals(listOf("3", "45"), fields(v)); dialog().dismiss()
+        v = choose(1); repeat(9) { tap(v, "+", 0) }; assertEquals("120", fields(v)[0]); dialog().getButton(-1).performClick(); wait(900); assertTrue(hasText("Запись:")); shot(root(), 2200, 1000, "6-recording"); press("Стоп записи"); wait(1500); assertTrue(hasText("Ещё") && !hasText("Запись:"))
         a.resources.configuration.orientation = Configuration.ORIENTATION_PORTRAIT; a.build(); press("Тестер"); wait(3500); shot(root(), 1080, 2200, "3-tester"); press("Сигнал"); wait(700); shot(root(), 1080, 2200, "5-stays"); assertTrue(hasText("POWER")); life.pause().stop().destroy()      // closes the cable, and the simulator with it
     }
 }
