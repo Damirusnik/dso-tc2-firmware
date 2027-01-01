@@ -14,15 +14,17 @@
 enum { TX_STALL = 0x10, TX_NAK = 0x20, TX_VALID = 0x30, RX_STALL = 0x1000, RX_NAK = 0x2000, RX_VALID = 0x3000 };
 enum { E0T = 0x40, E0R = 0x80, E1T = 0xC0, E1R = 0x100, E2T = 0x140 };
 
-static void ep_tx(u32 n, u32 st) { u32 r = EP(n); EP(n) = (r & KEEP) | 0x8080 | ((r ^ st) & 0x0030); }
-static void ep_rx(u32 n, u32 st) { u32 r = EP(n); EP(n) = (r & KEEP) | 0x8080 | ((r ^ st) & 0x3000); }
+static __attribute__((noinline)) void ep_tx(u32 n, u32 st) { u32 r = EP(n); EP(n) = (r & KEEP) | 0x8080 | ((r ^ st) & 0x0030); }
+static __attribute__((noinline)) void ep_rx(u32 n, u32 st) { u32 r = EP(n); EP(n) = (r & KEEP) | 0x8080 | ((r ^ st) & 0x3000); }
 /* set type, address, both states, and both data toggles to 0 */
-static void ep_open(u32 n, u32 type, u32 tx, u32 rx)
+static __attribute__((noinline)) void ep_open(u32 n, u32 type, u32 tx, u32 rx)
 {
     u32 r = EP(n);
     EP(n) = type | n | 0x8080 | (r & 0x4040) | ((r ^ (tx | rx)) & 0x3030);
 }
-static void bt(u32 n, u32 ta, u32 ra)     /* buffer table entry, 64-byte receive buffer */
+/* off, address 0, nothing pending. A bus reset and FRES do not do all of this: a packet received just before stays pending, also over a new program */
+static __attribute__((noinline)) void ep_off(u32 n) { EP(n) = EP(n) & 0x7070; }
+static __attribute__((noinline)) void bt(u32 n, u32 ta, u32 ra)     /* buffer table entry, 64-byte receive buffer */
 {
     PM(n * 8) = ta; PM(n * 8 + 2) = 0; PM(n * 8 + 4) = ra; PM(n * 8 + 6) = 0x8400;
 }
@@ -78,7 +80,7 @@ static void usb_lines(void)
         if (c == '\n' || c == '\r') { if (linen) { line[linen] = 0; line_ready = 1; } }
         else if (linen < sizeof line - 1) line[linen++] = c;
     }
-    if (pkt_n && pkt_i == pkt_n) { pkt_n = 0; ep_rx(1, RX_VALID); }
+    if (pkt_n && pkt_i == pkt_n) { pkt_n = 0; if (S.configured) ep_rx(1, RX_VALID); }      /* before that the endpoint has the address 0 and would take the requests meant for endpoint 0 */
 }
 static void line_done(void) { __asm volatile("cpsid i" ::: "memory"); linen = 0; line_ready = 0; usb_lines(); __asm volatile("cpsie i" ::: "memory"); }
 static void setup(void)
@@ -125,7 +127,7 @@ static void usb_irq(void)
     u32 st = STS;
     if (st & 0x0400) {                    /* bus reset */
         STS = (u16)~0x0400; S.resets++; bus_epoch++;
-        S.configured = 0; newaddr = 0; ep1_busy = 0; S.dtr = 0;
+        S.configured = 0; newaddr = 0; ep1_busy = 0; S.dtr = 0; linen = line_ready = pkt_i = pkt_n = 0; ep_off(1); ep_off(2);
         BTAB = 0; bt(0, E0T, E0R); ep_open(0, 0x0200, TX_NAK, RX_VALID); ADDR = 0x80;
         return;
     }
@@ -137,7 +139,8 @@ static void usb_irq(void)
         u32 n = st & 15, r = EP(n);
         if (r & 0x8000) {                 /* received */
             u32 cnt = PM(n * 8 + 6) & 0x3FF;
-            if (n == 0) {
+            if (n && !S.configured) ep_off(n);
+            else if (n == 0) {
                 if (r & 0x0800) { EP(0) = (r & KEEP) | 0x0080; ep_tx(0, TX_NAK); setup(); }
                 else {
                     EP(0) = (r & KEEP) | 0x0080;
@@ -163,7 +166,8 @@ static void usb_irq(void)
 
 static void usb_start(void)               /* the vendor firmware may have left interrupts on or pending */
 {
-    CTRL = 3; delay_us(10); CTRL = 1; delay_us(10); CTRL = 0; STS = 0; BTAB = 0;
+    CTRL = 3; delay_us(10); CTRL = 1; delay_us(10); CTRL = 0; for (u32 i = 0; i < 8; i++) ep_off(i);
+    STS = 0; BTAB = 0;
     R(0xE000E010) = 0; for (u32 i = 0; i < 8; i += 4) { R(0xE000E180 + i) = ~0u; R(0xE000E280 + i) = ~0u; } R(0xE000ED04) = 1u << 27 | 1u << 25;
     R(0xE000ED08) = VECTORS; BARRIER(); R(0xE000E100) = 1u << 20; CTRL = 0xAE00; __asm volatile("cpsie i");
 }

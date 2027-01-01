@@ -124,6 +124,11 @@ def tester(pg):
     im, d = base(); k = min(W / 320, H / 240); w, h = int(320 * k), int(240 * k); im.paste(pg.im.resize((w, h), 0 if k == int(k) else 1), ((W - w) // 2, (H - h) // 2)); return im
 
 
+def no_link(im):
+    """the last picture, with a remark that it is old"""
+    im = im.copy(); d = ImageDraw.Draw(im); y = H / 2; d.rectangle((0, y - z(34), W, y + z(34)), fill="#5a1414")
+    d.text((W / 2, y - z(12)), "НЕТ СВЯЗИ С ПРИБОРОМ", INK, FB, anchor="mm"); d.text((W / 2, y + z(14)), "картинка старая; окно подключится само, когда прибор ответит", INK, F, anchor="mm"); return im
+
 def missing(text):
     """(parts of the window that the program in the device has no code for, a line about it). `text` is its answer to i; the trials in RAM are called ram1, ram2, ram4, ram8"""
     p = re.search(r" ram(\d+)", text); p = int(p[1]) if p else 15
@@ -168,7 +173,7 @@ def window():
     import tkinter as tk
     from tkinter import ttk
     from PIL import ImageTk
-    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False, "want": None, "first": True, "off": set()}; pg = pc.Page()
+    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False, "want": None, "first": True, "off": set(), "lost": False}; pg = pc.Page()
     style = ttk.Style(root); style.theme_use("clam")
     for n in ("TFrame", "TLabel", "TButton", "TEntry"): style.configure(n, background="#16202a", foreground=INK, bordercolor="#2b3a46", lightcolor="#2b3a46", darkcolor="#2b3a46", fieldbackground="#0b1015", insertcolor=INK, font=("DejaVu Sans", 10))
     style.configure("On.TButton", background="#185ac8", foreground=INK)
@@ -255,7 +260,7 @@ def window():
         v, dat = st["view"], st["data"]
         try: im = tester(pg) if v == "tester" else None if not dat else (scope if v == "signal" else spectrum)(*dat, st["cursor"])
         except (ValueError, ZeroDivisionError, pc.Lost) as e: return say(f"Рисование: {e}")
-        if im: show(im)
+        if im: show(no_link(im) if st["lost"] else im)
     def tick():
         new = False
         try:
@@ -272,11 +277,11 @@ def window():
                     if dt > 2: root.title(f"DSO-TC2: {st['n'] / dt:.0f} снимков/с" + (f", аккумулятор {i['bat'] / 1000:.2f} В" if i["bat"] else "") + (", ждёт запуска" if i["waiting"] else "")); st["n"], st["t"] = 0, time.time()
                 elif k == "gen": gen["device"] = a[0], a[1]; say(f"Генератор: {a[0]} кГц, {a[1]} %")
                 elif k == "link":
-                    gen["device"] = None
+                    gen["device"] = None; st["lost"] = False
                     st["first"] = True; st["off"], t = missing(a[0]); say(t or a[0].split(" resets")[0])
                     for n, w in B.items(): w.config(state="disabled" if n.rstrip("−+") in st["off"] or n in st["off"] or "rec" in st["off"] and n.rstrip("−+") in ("sec", "rate") else "normal")
                 elif k == "page": pg.draw(a[0]); new = True; say("  ".join(pc.texts(a[0]))[:150])
-                elif k == "lost": root.title("DSO-TC2: нет связи"); say(f"Нет связи: {a[0]}"); st["rec"] = False; B2.config(text="Запись")
+                elif k == "lost": root.title("DSO-TC2: нет связи"); say(f"Нет связи: {a[0]}"); st["rec"] = False; st["lost"] = new = True; B2.config(text="Запись")
                 elif k == "rec": st["rec"] = False; B2.config(text="Запись"); say(a[0])
                 else: say(a[0])
         except queue.Empty: pass
@@ -321,6 +326,7 @@ def selftest():
     for w, h in ((480, 300), (1840, 1200), (2600, 900), (920, 560)):   # any window: inside the picture, nothing outside the plot, the waiting state is written
         size(w, h); im = scope(*fake(waiting=1)); q = yellow(im); assert im.size == (W, H) == (w, h) and q[:, 0].min() >= TOP and q[:, 0].max() <= H - BOTTOM and q[:, 1].min() >= LEFT - 2 and q[:, 1].max() <= W - RIGHT + 2
         assert np.argwhere((np.asarray(im)[TOP:TOP + z(30), LEFT:LEFT + z(160)] == (255, 140, 0)).all(2)).size > 20; spectrum(*fake(), (w // 2, h // 2)); scope(*rolled()); assert tester(pc.Page()).size == (w, h)
+    im = scope(*fake()); q = np.asarray(no_link(im)) != np.asarray(im); assert q[H // 2 - z(30):H // 2 + z(30)].any(2).mean() > .9 and not q[:H // 2 - z(36)].any()
     assert missing("DSO-TC2 0.2 ch32 flash mhz=72") == (set(), ""); off, t = missing("DSO-TC2 0.2 ch32 ram4 nmax=456"); assert "rec" in off and "auto" in off and "mode" not in off and "signal" not in off and "записи" in t; assert "rec" not in missing("DSO-TC2 0.2 ch32 ram8 nmax=900")[0]
     a, raw = fake(); empty = dict(a, n=0, held=1, waiting=1, trig=-1, lo=0, level=7); b, r = kept([a, raw], empty, b""); assert r == raw and (b["n"], b["lo"], b["trig"], b["waiting"], b["level"]) == (a["n"], a["lo"], a["trig"], 1, 7)      # the last event stays
     assert kept([a, raw], dict(empty, held=0), b"")[1] == b"" and kept(None, empty, b"")[1] == b"" and kept([a, raw], a, b"new")[1] == b"new"

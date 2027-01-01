@@ -6,6 +6,6 @@ SECTIONS {
   .text : { KEEP(*(.entry)) *(.fill) . = 0x90; KEEP(*(.vec36)) *(.text*) *(.rodata*) . = ALIGN(4); } > RAM
   .data : { *(.data*) . = ALIGN(4); } > RAM
   .bss (NOLOAD) : { _bss = .; *(.bss*) *(COMMON) . = ALIGN(8); _bss_end = .; } > RAM
-  _cap = _bss_end; _cap_end = _stack - 1024;
+  _cap = _bss_end; _cap_end = _stack - (DEFINED(_reserve) ? _reserve : 1024);      /* the stack; measured on the device: 640 bytes in trial 4, 664 in trial 1 */
   /DISCARD/ : { *(.ARM.exidx*) *(.comment) }
 }
