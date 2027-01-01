@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Window for the DSO-TC2 with our firmware, over USB: signal, spectrum, pages of the component tester, recording.
+  app.py                     needs pyserial, numpy, Pillow, tkinter
+  app.py --selftest          no hardware, no window
+  app.py --shots DIR         pictures of the three views from computed data
+Keys: arrows time and volts, space run/stop, A autoset, C coupling, X probe, T trigger mode, E edge, PageUp/PageDown level, S picture, Esc close.
+Files go to ~/tc2. The plot shows 10 x 8 divisions; the device itself shows 7.75 x 6."""
+import os, queue, sys, threading, time
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+import pc
+
+BG, GRID, AXIS, INK, DIM, TRACE, TRIG, INFO = "#0b1015", "#1d2830", "#3a4b57", "#e8eef2", "#8a9aa6", "#ffdc00", "#ff8c00", "#5ac8ff"
+W, H = 920, 560                                                      # picture; the plot inside it
+LEFT, TOP, RIGHT, BOTTOM = 62, 34, 34, 30
+def font(size, bold=False): return ImageFont.truetype(f"DejaVuSans{'-Bold' if bold else ''}.ttf", size)
+F, FB = font(13), font(15, True)
+MODE = ("АВТО", "НОРМ", "ОДИН")
+
+
+def unit(v, u, digits=3):
+    """1234.5, 'В' -> '1,23 кВ'"""
+    a = abs(v)
+    for k, p in ((1e6, "М"), (1e3, "к"), (1, ""), (1e-3, "м"), (1e-6, "мк"), (1e-9, "н")):
+        if a >= k * .9995 or k == 1e-9: break
+    if a < 1e-9: return f"0 {u}"
+    x = v / k; n = max(0, digits - len(str(int(abs(x) + .0005)))) if abs(x) < 999.5 else 0
+    return f"{x:.{n}f}".replace(".", ",") + f" {p}{u}"
+
+def base(w=W, h=H):
+    im = Image.new("RGB", (w, h), BG); return im, ImageDraw.Draw(im)
+
+def numbers(i, v):
+    """texts for the line above the plot, from the samples themselves (the device counts the frequency)"""
+    f = i["freq"]; out = [("Частота", unit(f, "Гц") if f else "---"), ("Период", unit(1 / f, "с") if f else "---")]
+    if len(v): out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(v.mean(), "В")), ("Действ.", unit(float(np.sqrt((v ** 2).mean())), "В")), ("Мин", unit(v.min(), "В")), ("Макс", unit(v.max(), "В"))]
+    elif i["roll"]: out += [("Размах", unit((i["hi"] - i["lo"]) * i["scale"], "В")), ("Среднее", unit(i["mean"] / 16 * i["scale"], "В"))]
+    return out + ([("Заполн.", f"{i['duty']} %")] if f else [])
+
+def header(d, items, w=W):
+    x = 8
+    for name, val in items:
+        d.text((x, 9), name, DIM, F); x += d.textlength(name, F) + 5; d.text((x, 8), val, INK, FB); x += d.textlength(val, FB) + 14
+        if x > w - 90: break
+
+def scope(i, raw, cursor=None):
+    """one capture or the roll as a picture"""
+    im, d = base(); pw, ph = W - LEFT - RIGHT, H - TOP - BOTTOM; px, py = pw / 10, ph / 8
+    vdiv, tdiv = i["mv_div"] / 1000 * (10 if i["x10"] else 1), i["tb_us"] * 1e-6; mid = i["pos"] * i["scale"]; cy = TOP + ph / 2
+    y = lambda v: cy - (v - mid) / vdiv * py
+    for k in range(11): x = LEFT + k * px; d.line((x, TOP, x, TOP + ph), AXIS if k == 5 else GRID)
+    for k in range(9):
+        q = TOP + k * py; d.line((LEFT, q, LEFT + pw, q), AXIS if k == 4 else GRID); d.text((LEFT - 6, q), unit(mid + (4 - k) * vdiv, "В") if abs(mid + (4 - k) * vdiv) > vdiv / 99 else "0", DIM, F, anchor="rm")
+    clip = lambda q: np.clip(q, TOP, TOP + ph)
+    if i["roll"]:
+        n = i["n"]; lo, hi = np.frombuffer(raw[:n], "u1").astype(float), np.frombuffer(raw[n:2 * n], "u1").astype(float); order = (np.arange(n) + i["head"]) % n if n else []
+        if n:                                                        # rows of the device picture, 32 per division, newest column on the right
+            lo, hi = lo[order], hi[order]; ok = lo <= hi; x = LEFT + pw - (n - np.arange(n)) * px / 32
+            a, b = clip(cy + (lo - i["mid"]) / 32 * py), clip(cy + (hi + 1 - i["mid"]) / 32 * py)
+            for k in np.flatnonzero(ok): d.line((x[k], a[k], x[k], b[k]), TRACE, 3)
+        v = np.array([]); d.text((LEFT + 4, TOP + ph - 18), f"1 деление = {unit(tdiv, 'с')}, новое справа", DIM, F)
+    else:
+        v = pc.volts(i, raw); n = len(v); c = i["trig"] if i["trig"] >= 0 else n // 2
+        if n > 1 and i["rate"]:
+            s = i["rate"] * tdiv / px; a = max(0, int(c - s * pw / 2) - 1); b = min(n, int(c + s * pw / 2) + 2); t = LEFT + pw / 2 + (np.arange(a, b) - c) / s; w = v[a:b]
+            if s > 3:                                                # several samples per dot: lowest and highest of each column
+                col = np.clip(t.astype(int), LEFT, LEFT + pw); st = np.flatnonzero(np.diff(col, prepend=-1)); lo, hi = np.minimum.reduceat(w, st), np.maximum.reduceat(w, st)
+                lo[1:] = np.minimum(lo[1:], hi[:-1]); hi[1:] = np.maximum(hi[1:], np.minimum.reduceat(w, st)[:-1])
+                for x, p, q in zip(col[st], clip(y(hi)), clip(y(lo))): d.line((x, p, x, q + 1), TRACE)
+            else: d.line(list(zip(np.clip(t, LEFT, LEFT + pw).tolist(), clip(y(w)).tolist())), TRACE, 2)
+        q = y(i["level"] * i["scale"])
+        if TOP <= q <= TOP + ph: d.polygon([(LEFT + pw, q), (LEFT + pw + 9, q - 6), (LEFT + pw + 9, q + 6)], TRIG)
+        if i["trig"] >= 0: x = LEFT + pw / 2; d.polygon([(x - 6, TOP), (x + 6, TOP), (x, TOP + 8)], TRIG)
+    for k in range(0, 11, 1): d.text((LEFT + k * px, H - BOTTOM + 5), unit((k - 5) * tdiv, "с") if k != 5 else "0", DIM, F, anchor="ma") if not i["roll"] else None
+    header(d, numbers(i, v))
+    if cursor and LEFT <= cursor[0] <= LEFT + pw and TOP <= cursor[1] <= TOP + ph:
+        x, q = cursor; d.line((x, TOP, x, TOP + ph), AXIS); d.line((LEFT, q, LEFT + pw, q), AXIS)
+        label = f"{unit((x - LEFT - pw / 2) / px * tdiv, 'с')}  {unit(mid + (cy - q) / py * vdiv, 'В')}"; wide = d.textlength(label, F) + 10; x = min(x + 8, LEFT + pw - wide); d.rectangle((x, q - 24, x + wide, q - 4), "#22303a"); d.text((x + 5, q - 21), label, INK, F)
+    return im
+
+def spectrum_of(v, rate):
+    """(frequencies, level of each in volts rms) with a Hann window; the level is right for a line between two bins to 1.5 dB"""
+    n = len(v); w = np.hanning(n); a = np.abs(np.fft.rfft((v - v.mean()) * w)) / w.sum() * np.sqrt(2); return np.fft.rfftfreq(n, 1 / rate), a
+
+def peaks(f, a, count=5):
+    """the largest separate lines; a line must stand out of the noise and of the skirts that the window gives to a larger one"""
+    k = np.flatnonzero((a[2:-1] > a[1:-2]) & (a[2:-1] >= a[3:])) + 2; floor = np.median(a) * 8; out, big = [], []
+    for j in k[np.argsort(-a[k])][:60]:
+        if len(out) == count or a[j] <= floor or a[j] < a[k].max() * 1e-3: break
+        if any(abs(j - n) < 3 or a[j] < 3 * lv / (np.pi * abs(j - n) * (abs(j - n) ** 2 - 1)) for n, lv in big): continue
+        l, m, r = np.log(a[j - 1:j + 2] + 1e-15); s = float(np.clip(.5 * (l - r) / (l - 2 * m + r), -.5, .5)) if l - 2 * m + r else 0
+        big.append((j, a[j])); out.append((f[j] + s * f[1], float(np.exp(m - .25 * (l - r) * s))))
+    return sorted(out)
+
+def spectrum(i, raw, cursor=None):
+    im, d = base(); pw, ph = W - LEFT - RIGHT, H - TOP - BOTTOM; v = np.array([]) if i["roll"] else pc.volts(i, raw)
+    if len(v) < 64: d.text((W / 2, H / 2), "Для спектра нужен снимок: развёртка 20 мс/дел или быстрее", DIM, FB, anchor="mm"); return im
+    full = f, a = spectrum_of(v, i["rate"]); db = 20 * np.log10(a + 1e-9); top = float(np.ceil((max(db.max(), 20 * np.log10(i["scale"] * 3)) + 3) / 10) * 10); span = 80
+    far = min(f[-1], max(20 * i["freq"], 60 * f[1])) if i["freq"] else f[-1]; n = int(np.searchsorted(f, far)) + 1; f, a, db = f[:n], a[:n], db[:n]
+    X = lambda q: LEFT + q / f[-1] * pw; Y = lambda q: TOP + np.clip((top - q) / span, 0, 1) * ph
+    step = next(s for s in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5) if f[-1] / s <= 11)
+    for k in range(int(f[-1] / step) + 1): x = X(k * step); d.line((x, TOP, x, TOP + ph), GRID); d.text((x, H - BOTTOM + 5), unit(k * step, "Гц") if k else "0", DIM, F, anchor="ma")
+    for k in range(0, span + 1, 10): q = Y(top - k); d.line((LEFT, q, LEFT + pw, q), GRID); d.text((LEFT - 6, q), f"{top - k:.0f}", DIM, F, anchor="rm")
+    d.text((8, H - BOTTOM + 5), "дБВ", DIM, F); col = X(f).astype(int); st = np.flatnonzero(np.diff(col, prepend=-1)); d.line(list(zip(col[st].tolist(), Y(np.maximum.reduceat(db, st)).tolist())), TRACE, 1)
+    p = peaks(*full)
+    for q, lv in p:
+        if q > f[-1]: continue
+        x = X(q); yy = Y(20 * np.log10(lv)); d.polygon([(x - 4, yy - 9), (x + 4, yy - 9), (x, yy - 2)], INFO)
+    header(d, [(unit(q, "Гц"), unit(lv, "В")) for q, lv in p] or [("Спектр", "линий над шумом нет")])
+    if cursor and LEFT <= cursor[0] <= LEFT + pw and TOP <= cursor[1] <= TOP + ph:
+        x = cursor[0]; k = int(np.clip((x - LEFT) / pw * (len(f) - 1), 0, len(f) - 1)); d.line((x, TOP, x, TOP + ph), AXIS); label = f"{unit(f[k], 'Гц')}  {db[k]:.0f} дБВ"; wide = d.textlength(label, F) + 10; x = min(x + 8, LEFT + pw - wide)
+        d.rectangle((x, cursor[1] - 24, x + wide, cursor[1] - 4), "#22303a"); d.text((x + 5, cursor[1] - 21), label, INK, F)
+    return im
+
+def tester(pg):
+    im, d = base(); k = pg.im.resize((640, 480), 0); im.paste(k, ((W - 640) // 2, (H - 480) // 2)); return im
+
+
+class Link(threading.Thread):
+    """Talks to the device beside the window. `want` takes calls; results come out of `got` as (kind, ...)."""
+    def __init__(self, open_=pc.connect):
+        super().__init__(daemon=True); self.open, self.want, self.got, self.keys, self.end, self.stop_rec, self.lock = open_, queue.Queue(), queue.Queue(), "", False, False, threading.Lock()
+    def press(self, k):
+        with self.lock: self.keys += k
+    def call(self, f): self.want.put(f)
+    def run(self):
+        s, seen, last = None, 0, -1
+        while not self.end:
+            try:
+                if not s: s = self.open(); s.timeout = 2; seen, last = 0, -1; self.got.put(("link", pc.line(s, "i")))
+                if not self.want.empty(): self.want.get()(s); continue
+                with self.lock: k, self.keys = self.keys[:16], self.keys[16:]
+                i, raw = pc.data(s, k)
+                if i["mode"] == 2:
+                    n, b = pc.page(s, seen)
+                    if b: seen = n; self.got.put(("page", b))
+                    time.sleep(.1)
+                elif i["seq"] == last and not k: time.sleep(.02)          # nothing new: leave the device alone for a moment
+                last = i["seq"]
+                if self.got.qsize() < 3: self.got.put(("data", i, raw))
+            except (OSError, pc.Lost) as e:
+                try: s and s.close()
+                except OSError: pass
+                s = None; self.got.put(("lost", str(e))); time.sleep(1)
+
+
+def window():
+    import tkinter as tk
+    from tkinter import ttk
+    from PIL import ImageTk
+    out = os.path.expanduser("~/tc2"); root = tk.Tk(); root.title("DSO-TC2"); root.configure(bg=BG); link = Link(); st = {"view": "signal", "data": None, "cursor": None, "im": None, "n": 0, "t": time.time(), "rec": False}; pg = pc.Page()
+    style = ttk.Style(root); style.theme_use("clam")
+    for n in ("TFrame", "TLabel", "TButton", "TSpinbox"): style.configure(n, background="#16202a", foreground=INK, bordercolor="#2b3a46", fieldbackground="#0b1015", arrowcolor=INK, font=("DejaVu Sans", 10))
+    style.map("TButton", background=[("active", "#24527a")]); style.configure("On.TButton", background="#185ac8", foreground=INK)
+    lab = tk.Label(root, bg=BG, bd=0); lab.grid(row=0, column=0, sticky="nw"); side = ttk.Frame(root, padding=8); side.grid(row=0, column=1, sticky="ns"); status = tk.Label(root, bg="#101820", fg=DIM, anchor="w", padx=8, pady=4, font=("DejaVu Sans", 10)); status.grid(row=1, column=0, columnspan=2, sticky="we")
+    def say(t): status.config(text=t)
+    row = [0]; B = {}
+    def line_(*items):
+        f = ttk.Frame(side); f.grid(row=row[0], column=0, sticky="we", pady=2); row[0] += 1
+        for k, (name, text, do) in enumerate(items):
+            f.columnconfigure(k, weight=1)
+            if do is None: w = ttk.Label(f, text=text, anchor="center", width=9)
+            else: w = ttk.Button(f, text=text, command=do, width=8, takefocus=False)
+            w.grid(row=0, column=k, sticky="we", padx=1); B[name] = w
+    key = lambda c: lambda: link.press(c)
+    def view(v):
+        st["view"] = v; link.call(lambda s: pc.block(s, f"o {2 if v == 'tester' else 1}", b"o")) if (v == "tester") != (st["data"] is not None and st["data"][0]["mode"] == 2) else None
+        redraw()
+    line_(("signal", "Сигнал", lambda: view("signal")), ("spectrum", "Спектр", lambda: view("spectrum")), ("tester", "Тестер", lambda: view("tester")))
+    line_(("run", "Пуск", key("_")), ("auto", "Авто", key("a")))
+    line_(("t-", "‹", key("<")), ("time", "", None), ("t+", "›", key(">")))
+    line_(("v-", "‹", key("+")), ("volt", "", None), ("v+", "›", key("-")))
+    line_(("ac", "AC", key("c")), ("x10", "X1", key("x")))
+    line_(("mode", "АВТО", key("r")), ("edge", "Фронт", key("e")))
+    line_(("l+", "Ур. ▲", key("H")), ("l-", "Ур. ▼", key("J")), ("p+", "Луч ▲", key("P")), ("p-", "Луч ▼", key("O")))
+    line_(("home", "Уровень и луч: сброс", key("h")))
+    gen = ttk.Frame(side); gen.grid(row=row[0], column=0, sticky="we", pady=(12, 2)); row[0] += 1; khz, duty = tk.StringVar(value="1"), tk.StringVar(value="50")
+    ttk.Label(gen, text="Генератор, кГц / %").grid(row=0, column=0, columnspan=3, sticky="w")
+    for c, (v, a, b) in enumerate(((khz, 1, 80), (duty, 0, 100))): ttk.Spinbox(gen, from_=a, to=b, textvariable=v, width=5).grid(row=1, column=c, padx=1)
+    def gen_set():
+        try: a, b = int(khz.get()), int(duty.get())
+        except ValueError: return say("Генератор: нужны целые числа")
+        if 1 <= a <= 80 and 0 <= b <= 100: link.call(lambda s: pc.block(s, f"g {a} {b}", b"g")); say(f"Генератор: {a} кГц, {b} %")
+        else: say("Генератор: от 1 до 80 кГц, от 0 до 100 %")
+    ttk.Button(gen, text="Задать", command=gen_set, width=7, takefocus=False).grid(row=1, column=2, padx=1)
+    rec = ttk.Frame(side); rec.grid(row=row[0], column=0, sticky="we", pady=(12, 2)); row[0] += 1; sec, rate = tk.StringVar(value="10"), tk.StringVar(value="140")
+    ttk.Label(rec, text="Запись без пропусков, с / кГц").grid(row=0, column=0, columnspan=3, sticky="w")
+    for c, (v, a, b) in enumerate(((sec, 1, 3600), (rate, 36, 530))): ttk.Spinbox(rec, from_=a, to=b, textvariable=v, width=5).grid(row=1, column=c, padx=1)
+    def name(ext): os.makedirs(out, exist_ok=True); return f"{out}/{time.strftime('%Y%m%d-%H%M%S')}.{ext}"
+    def record():
+        if st["rec"]: link.stop_rec = True; return
+        try: a, b = float(sec.get()), int(rate.get())
+        except ValueError: return say("Запись: нужны числа")
+        bits = 16 if b <= 220 else 8; st["rec"] = True; link.stop_rec = False; B2.config(text="Стоп"); path = name("wav")
+        def work(s):
+            try:
+                r, err, d, z, k = pc.stream(s, a, b, bits, lambda p: link.got.qsize() < 20 and link.got.put(("say", f"Запись: {p * 100:.0f} %")), lambda: link.stop_rec)
+                v = pc.to_volts(d, bits, z, k); pc.save(path, r, v, scale=k); len(v) < 2e6 and pc.save(path[:-3] + "csv", r, v)
+                link.got.put(("rec", f"{path}: {len(v) / r:.2f} с, {r / 1000:.1f} кГц, {bits} бит" + ("" if err in (0, 2) else f", ОСТАНОВЛЕНО: {pc.ERRORS.get(err, err)}")))
+            except pc.Lost as e: link.got.put(("rec", f"Запись не вышла: {e}")); raise
+        link.call(work)
+    B2 = ttk.Button(rec, text="Запись", command=record, width=7, takefocus=False); B2.grid(row=1, column=2, padx=1)
+    def picture():
+        if st["im"]: p = name("png"); st["im"].save(p); say(p)
+    def table():
+        if st["data"] and not st["data"][0]["roll"] and st["data"][0]["n"]: i, raw = st["data"]; p = name("csv"); pc.save(p, i["rate"], pc.volts(i, raw)); say(p)
+        else: say("Снимка сигнала нет")
+    def zero():
+        def work(s): s.timeout = 10; f, d = pc.block(s, "z", b"z"); s.timeout = 2; link.got.put(("say", "Калибровка не вышла: снимите щуп с сигнала" if f[3] else "Калибровка нуля: готово"))
+        say("Калибровка нуля..."); link.call(work)
+    line_(("png", "Картинка", picture), ("csv", "Таблица", table)); line_(("zero", "Калибровка нуля (щуп снят)", zero))
+    def redraw():
+        v, dat = st["view"], st["data"]
+        try: im = tester(pg) if v == "tester" else None if not dat else (scope if v == "signal" else spectrum)(*dat, st["cursor"])
+        except (ValueError, ZeroDivisionError, pc.Lost) as e: return say(f"Рисование: {e}")
+        if im: st["im"] = im; lab.img = ImageTk.PhotoImage(im); lab.config(image=lab.img)
+    def tick():
+        new = False
+        try:
+            while True:
+                k, *a = link.got.get_nowait()
+                if k == "data":
+                    i = a[0]; new = True; st["data"] = a; st["n"] += 1; B["run"].config(text="Стоп" if i["run"] else "Пуск", style="TButton" if i["run"] else "On.TButton"); B["time"].config(text=unit(i["tb_us"] * 1e-6, "с")); B["volt"].config(text=unit(i["mv_div"] / 1000 * (10 if i["x10"] else 1), "В"))
+                    B["ac"].config(text="AC" if i["ac"] else "DC"); B["x10"].config(text="X10" if i["x10"] else "X1"); B["mode"].config(text=MODE[i["tmode"] % 3]); B["edge"].config(text="Спад" if i["fall"] else "Фронт")
+                    if i["mode"] == 0: link.call(lambda s: pc.block(s, "o 1", b"o"))      # the device shows its menu: the window wants the scope
+                    if i["mode"] == 2 and st["view"] != "tester": st["view"] = "tester"
+                    dt = time.time() - st["t"]
+                    if dt > 2: root.title(f"DSO-TC2: {st['n'] / dt:.0f} снимков/с" + (f", аккумулятор {i['bat'] / 1000:.2f} В" if i["bat"] else "") + (", ждёт запуска" if i["waiting"] else "")); st["n"], st["t"] = 0, time.time()
+                elif k == "page": pg.draw(a[0]); new = True; say("  ".join(pc.texts(a[0]))[:150])
+                elif k == "lost": root.title("DSO-TC2: нет связи"); say(f"Нет связи: {a[0]}"); st["rec"] = False; B2.config(text="Запись")
+                elif k == "rec": st["rec"] = False; B2.config(text="Запись"); say(a[0])
+                else: say(a[0])
+        except queue.Empty: pass
+        for v in ("signal", "spectrum", "tester"): B[v].config(style="On.TButton" if st["view"] == v else "TButton")
+        if new: redraw()
+        root.after(15, tick)
+    def press(e):
+        if isinstance(e.widget, ttk.Spinbox) or str(e.widget).endswith("spinbox"): return
+        k = e.keysym.lower(); m = {"left": "<", "right": ">", "up": "+", "down": "-", "space": "_", "a": "a", "cyrillic_ef": "a", "c": "c", "cyrillic_es": "c", "x": "x", "cyrillic_che": "x", "t": "r", "cyrillic_ie": "r", "e": "e", "cyrillic_u": "e", "prior": "H", "next": "J"}
+        if k == "escape": root.destroy()
+        elif k in ("s", "cyrillic_yeru"): picture()
+        elif k in m: link.press(m[k])
+    def move(e): st["cursor"] = (e.x, e.y); st["data"] and st["view"] != "tester" and redraw()
+    def leave(e): st["cursor"] = None
+    lab.bind("<Motion>", move); lab.bind("<Leave>", leave); root.bind("<Key>", press); lab.bind("<Button-1>", lambda e: root.focus_set())
+    im, d = base(); d.text((W / 2, H / 2), "Подключите прибор кабелем USB", DIM, FB, anchor="mm"); lab.img = ImageTk.PhotoImage(im); lab.config(image=lab.img)
+    link.start(); tick(); root.mainloop(); link.end = True
+
+
+def fake(kind="sine", tb=200, mv=500, n=7420, **k):
+    """settings and samples as the device would send them"""
+    import struct
+    rate = min(2571428, int(n / (tb * 16e-6))); t = np.arange(n) / rate; f = 2.6 / (tb * 1e-5); v = np.sin(2 * np.pi * f * t) * 1.2 + .25 * np.sin(6 * np.pi * f * t) if kind == "sine" else np.where((f * t) % 1 < .3, 1.5, -.5)
+    c = np.clip(1795 + v * 1000 * 100 / mv + np.random.default_rng(1).normal(0, 2, n), 0, 4095).astype("<u2"); up = np.flatnonzero((c[:-1] < 1795) & (c[1:] >= 1795)); trig = int(up[abs(up - n // 2).argmin()]) if len(up) else -1
+    i = dict.fromkeys(pc.NAMES, 0) | dict(mode=1, tb_us=tb, mv_div=mv, rate=rate, freq=round(f), duty=50, n=n, zero=1795, gain=100, trig=trig, lo=int(min(c, default=1795)) - 1795, hi=int(max(c, default=1795)) - 1795, run=1, mid=116, level=0) | k; i["scale"] = mv / 1e5 * (10 if i["x10"] else 1)
+    return i, c.tobytes()
+
+def rolled(n=248):
+    i = fake()[0] | dict(roll=1, n=n, head=100, tb_us=500000, freq=0); y = 116 + 60 * np.sin(np.arange(n) / 20); y = np.roll(y, 100).astype("u1"); lo, hi = y.copy(), y + 2; lo[100], hi[100] = 255, 0; return i, lo.tobytes() + hi.tobytes()
+
+def selftest():
+    for v, u, want in ((1234.5, "В", "1,23 кВ"), (.0123, "В", "12,3 мВ"), (0, "В", "0 В"), (-3.3, "В", "-3,30 В"), (999.7, "Гц", "1,00 кГц"), (50000, "Гц", "50,0 кГц"), (5e-6, "с", "5,00 мкс"), (1e-12, "В", "0 В")): assert unit(v, u) == want, (v, unit(v, u), want)
+    r = 1e5; t = np.arange(8192) / r; f, a = spectrum_of(1.5 + 2 * np.sin(2 * np.pi * 7013 * t) + .1 * np.sin(2 * np.pi * 21039 * t), r); p = peaks(f, a); assert len(p) == 2 and abs(p[0][0] - 7013) < 3 and abs(p[1][0] - 21039) < 3 and abs(p[0][1] - 2 / 2 ** .5) < .06 and abs(p[1][1] - .1 / 2 ** .5) < .004, p
+    yellow = lambda im: np.argwhere((np.asarray(im) == (255, 220, 0)).all(2))
+    i, raw = fake("square", mv=500); q = yellow(scope(i, raw)); ph = (H - TOP - BOTTOM) / 8; top = TOP + ph * 4 - 3 * ph                 # 1.5 V at 0.5 V per division
+    assert abs(q[:, 0].min() - top) < 5 and abs(q[:, 1].min() - LEFT) < 3 and abs(q[:, 1].max() - (W - RIGHT)) < 3, (q.min(0), q.max(0), top)
+    for a in (fake(tb=5), fake(tb=20000), fake(n=2), fake(n=0), fake(mv=10), fake(x10=1, pos=300), rolled()):
+        for c in (None, (300, 200), (0, 0)): scope(*a, c); spectrum(*a, c)
+    class Port:                                                       # link lost, found again, the keys arrive
+        timeout, log, dead = 2, [], [1]
+        def write(self, b):
+            if self.dead: self.dead.pop(); raise OSError("unplugged")
+            self.log.append(b); i, raw = fake(n=8); h = pc.INFO.pack(*[int(i[n]) for n in pc.NAMES]) + raw; self.buf = b"text\r\n" if b == b"i\n" else pc.HDR.pack(b"N32d", len(h) // 2, 0, 0, 0, 0, 0, 0) + h
+        def read(self, n): d, self.buf = self.buf[:n], self.buf[n:]; return d
+        def readline(self): return self.buf
+        def close(self): pass
+    l = Link(Port); l.press("<+"); l.start(); got = [l.got.get(timeout=5)[0] for _ in range(3)]; l.end = True; assert got == ["lost", "link", "data"] and b"d <+\n" in Port.log, (got, Port.log)
+    print("app.py ok")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["--selftest"]: selftest()
+    elif a[:1] == ["--shots"] and len(a) == 2: scope(*fake(), (600, 300)).save(a[1] + "/signal.png"); scope(*fake("square", tb=20, mv=1000)).save(a[1] + "/square.png"); spectrum(*fake()).save(a[1] + "/spectrum.png"); scope(*rolled()).save(a[1] + "/roll.png")
+    elif not a: window()
+    else: sys.exit(__doc__)

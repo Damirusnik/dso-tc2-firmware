@@ -58,7 +58,7 @@ static int selftest(void)
     /* hostile input: no samples, two samples, all codes, a picture in every layout and setting */
     for (int i = 0; i < 70000; i++) s[i] = rand();
     for (int f = 0; f < 60; f++) {
-        ui_defaults(&u); for (int k = 0; k < 40; k++) ui_key(&u, "<>+-cxermunl _"[rand() % 14]);
+        ui_defaults(&u); for (int k = 0; k < 40; k++) ui_key(&u, "<>+-cxermunlHJPOh _"[rand() % 19]);
         u.level = rand() % 1801 - 900; u.bat_mv = rand() % 2 * (rand() % 5000); g = (struct sig){ s, f % 5 == 0 ? 0 : f % 5 == 1 ? 2 : N, 1 + rand() % 2600000, ZERO - 200 + rand() % 400, GAIN };
         for (int i = 0; i < N; i++) s[i] &= 4095;
         measure(&u, &g, &m); draw(&u, &g, &m);

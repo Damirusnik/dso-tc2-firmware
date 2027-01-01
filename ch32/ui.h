@@ -28,7 +28,8 @@ extern const uint16_t palette[16];                 /* RGB565 */
 void ui_defaults(struct ui *u);
 void ui_adjust(struct ui *u, int up);              /* UP: 1, DOWN: -1 */
 int ui_key(struct ui *u, char k);                  /* '<' '>' time, '-' '+' volts, ' ' run/stop, 'm' next item, 'u' 'n' up and down, 'l' layout,
-                                                      'c' coupling, 'x' probe, 'e' edge, 'r' trigger mode; 1 = known key */
+                                                      'c' coupling, 'x' probe, 'e' edge, 'r' trigger mode, 'H' 'J' level, 'P' 'O' position up and down, 'h' both
+                                                      back; 1 = known key */
 uint32_t ui_tb_us(const struct ui *u);             /* time per division */
 int ui_tb_last(void), ui_rolls(const struct ui *u);                                   /* slow settings: the trace moves through the screen */
 uint32_t ui_mv_div(const struct ui *u);            /* input millivolts per division, without the probe */

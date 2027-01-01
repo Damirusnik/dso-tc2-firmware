@@ -126,11 +126,13 @@ void ui_adjust(struct ui *u, int up)
 }
 int ui_key(struct ui *u, char k)
 {
-    static const char set[] = "<>+-cxer", id[] = { T_TIME, T_TIME, T_VOLT, T_VOLT, T_COUP, T_PROBE, T_EDGE, T_MODE }; static const signed char dir[] = { -1, 1, -1, 1, 1, 1, 1, 1 };
-    for (int i = 0; i < 8; i++) if (k == set[i]) {
+    static const char set[] = "<>+-cxerHJPO", id[] = { T_TIME, T_TIME, T_VOLT, T_VOLT, T_COUP, T_PROBE, T_EDGE, T_MODE, T_LEVEL, T_LEVEL, T_POS, T_POS };
+    static const signed char dir[] = { -1, 1, -1, 1, 1, 1, 1, 1, 1, -1, 1, -1 };
+    for (int i = 0; i < 12; i++) if (k == set[i]) {
         int s = u->sel; u->sel = id[i]; ui_adjust(u, k == 'e' && !u->fall ? -1 : dir[i]); u->sel = s; return 1;
     }
     if (k == ' ') u->run = !u->run;
+    else if (k == 'h') { u->level_auto = 1; u->level = 0; u->pos = 0; }
     else if (k == 'm') u->sel = (u->sel + 1) % ITEMS;
     else if (k == 'u' || k == 'n') ui_adjust(u, k == 'u' ? 1 : -1);
     else if (k == 'l') u->layout = ONLY_PANEL ? PANEL : (u->layout + 1) % LAYOUTS;

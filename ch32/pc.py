@@ -2,7 +2,8 @@
 """Talk to the scope firmware over USB (1209:0001). Needs pyserial, Pillow for pictures, numpy for the window (app.py).
   pc.py info                 version, mode, errors
   pc.py screen OUT.png [KEYS]  picture of the screen; keys: < > time, - + volts, _ run/stop, a autoset, m next item, u n up and down,
-                             c coupling, x probe, e edge, r trigger mode, l layout
+                             c coupling, x probe, e edge, r trigger mode, l layout,
+                             H J trigger level, P O position, h both back
   pc.py data OUT.csv         one capture: seconds, volts
   pc.py stream OUT.csv|OUT.wav|OUT.bin SECONDS [KSPS [8]]   samples without a gap, 16 bits each (or 8), at the nearest rate not above KSPS
   pc.py gen KHZ DUTY         generator output, 1 to 80 kHz, 0 to 100 %
