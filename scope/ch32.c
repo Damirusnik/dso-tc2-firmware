@@ -20,7 +20,7 @@ volatile struct { u32 magic, mhz, frames, key, keys, n, rate, err, frame_us, dra
 static inline void wr(u32 v)
 {
     R(GPIOB + 0x0C) = v; R(GPIOC + 0x10) = 1u << 30;
-    __asm volatile("nop\nnop\nnop\nnop"); R(GPIOC + 0x10) = 1u << 14; __asm volatile("nop\nnop");
+    __asm volatile("nop\nnop"); R(GPIOC + 0x10) = 1u << 14;          /* the display wants 15 ns low, 15 ns high, 66 ns in all */
 }
 static void cmd(u32 c) { R(GPIOC + 0x10) = 1u << 29; wr(c); R(GPIOC + 0x10) = 1u << 13; }
 static void lcd_start(void)
@@ -83,7 +83,8 @@ static void run(void)
         lcd_start();
         for (ui_top = 0; ui_top < HT; ui_top += STRIP) {
             u32 a = CYC; ui_draw(&u, &g, &m); d += CYC - a;
-            for (u32 i = 0; i < sizeof fb; i++) { wr(palette[fb[i] >> 4]); wr(palette[fb[i] & 15]); }
+            const u16 *pal = palette;
+            for (const unsigned char *p = fb, *e = fb + sizeof fb; p < e; p++) { u32 b = *p; wr(pal[b >> 4]); wr(pal[b & 15]); }
             keys(&u);
         }
         S.frames++; S.draw_us = d / S.mhz; S.frame_us = (CYC - t) / S.mhz;
