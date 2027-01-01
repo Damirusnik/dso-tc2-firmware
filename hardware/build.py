@@ -54,7 +54,7 @@ OWN.update({i: ("Diode_SMB_LongPads_" + i, "diode", 4.8, 3.6, 2.4, 0) for i in (
 OWN.update({i: ("Button_6x6_SMD", "button", 6, 6, 5, 0) for i in ("K4", "K5", "K6", "K7", "K_A", "K_B")})
 # style, body w, d, h for library packages (body along the footprint axes)
 BODY = {"LQFP-64": ("chip", 10, 10, 1.5), "LQFP-48": ("chip", 7, 7, 1.5), "SOIC-14": ("chip", 3.9, 8.65, 1.6), "SOIC-16": ("chip", 3.9, 9.9, 1.6), "MSOP-10": ("chip", 3, 3, 1),
-        "SOIC-8": ("chip", 3.9, 4.9, 1.6), "SSOP-8": ("chip", 2.8, 2.95, 1.1), "SOT-23": ("chip", 1.4, 2.9, 1.1), "R_0603": ("res", 1.6, .8, .45), "C_0603": ("cap", 1.6, .8, .8),
+        "SOIC-8": ("chip", 3.9, 4.9, 1.6), "SSOP-8": ("chip", 2.8, 2.95, 1.1), "SOT-23": ("chip", 1.4, 2.9, 1.1), "R_0603": ("res", 1.6, .8, .45), "R_0805": ("res", 2, 1.25, .5), "C_0603": ("cap", 1.6, .8, .8),
         "C_0805": ("cap", 2, 1.25, 1.1), "C_1206": ("cap", 3.2, 1.6, 1.4), "LED_0805": ("ledc", 2, 1.25, .8), "D_SMA": ("diode", 4.3, 2.6, 2.2),
         "CP_EIA-7343": ("tant", 6.6, 4.0, 2.9), "CP_EIA-6032": ("tant", 5.6, 3.2, 2.5), "L_1812": ("ind", 4.0, 3.0, 2.4), "L_1210": ("ind", 3.0, 3.2, 2.2)}
 STRIPE = {"CP1": 1, "CP2": 1, "CP3": 1, "D7": 1}  # which end is marked on the photo (+1 = pin 2)

@@ -31,8 +31,8 @@ copy. The flash build is meant for a separate CH32F103C8T6.
     ch32/build/sim --pty                # the simulator as a serial port, for the programs above: TC2_PORT=/dev/pts/N
     python ch32/mock.py                 # the screen alone with its keys, four arrangements of the bars (the firmware uses 4, BARS in ui.h)
 
-Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. USB-A to C works everywhere we
-tried; a USB-C to C cable works with our phone but not with our laptop, the reason is open.
+Needs `arm-none-eabi-gcc`, gcc, Python with numpy, Pillow, pyserial and tkinter, and pyOCD for the trial. USB-A to C and USB-C to C
+cables both work.
 
 **Languages: English, German, Russian.** The flash build has all three, the last item of the menu changes them and the choice is kept. The trials in RAM
 have room for one: `make -C ch32 L=de`, `L=ru`, without it English. The windows on the computer follow the language of the system or `--lang en`, `de`, `ru`.

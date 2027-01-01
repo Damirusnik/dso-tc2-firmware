@@ -105,9 +105,9 @@ sot("HX9193_2", 3812, 4540, [(1, 3720, 4490), (2, 3720, 4545), (3, 3720, 4598), 
     "5-pin IC at the right edge, maybe a second HX9193-33. It does not supply the CH32 (280 kΩ), its load is unknown.", kind="U", own=True, box=(100, 165), w=56, h=36, names=S5)
 MT = {1: "SW", 2: "GND", 3: "FB", 4: "EN", 5: "IN", 6: "NC"}
 sot("MT3608_1", 2543, 4745, [(1, 2592, 4655), (2, 2540, 4655), (3, 2490, 4655), (4, 2490, 4832), (5, 2540, 4832), (6, 2592, 4832)],
-    "MT3608", "Boost converter. Which of the two makes 28 V for the Zener test is unknown.", kind="U", names=MT, own=True)
+    "MT3608", "Boost converter. 91 kΩ and 10 kΩ next to it would set about 6 V (reference 0.6 V), so the other one probably makes the 28 V. Not probed.", kind="U", names=MT, own=True)
 sot("MT3608_2", 3183, 4722, [(1, 3235, 4642), (2, 3183, 4642), (3, 3133, 4642), (4, 3133, 4805), (5, 3183, 4805), (6, 3235, 4805)],
-    "MT3608", "Boost converter. Which of the two makes 28 V for the Zener test is unknown.", kind="U", names=MT, own=True)
+    "MT3608", "Boost converter. Probably makes 28 V for the Zener test, see the other one. Not probed.", kind="U", names=MT, own=True)
 part("K1", "K", 560, 1430, [(8, 790, 1273, 50, 50, ""), (7, 790, 1392, 50, 50, ""), (6, 790, 1508, 50, 50, ""),
      (5, 790, 1682, 50, 50, "coil?"), (1, 375, 1273, 50, 50, ""), (2, 375, 1392, 50, 50, ""), (3, 375, 1508, 50, 50, ""),
      (4, 375, 1682, 50, 50, "coil?")], "HFD4/5-S", "Input attenuator relay, marked J1 on the board. The left row is almost hidden under "
@@ -162,21 +162,27 @@ R226 540 3205 v ?|R227 820 3200 v ?|R228 1160 3270 h 10k|R229 1355 3270 h 10k|R2
 R50 1735 3100 h 10k|R232 1680 3550 v 10k|R43 2230 1380 v 10k|R41 2605 2435 v 10k|R39 2690 2435 v ?|R40 2855 2630 h ?
 R76 2855 2795 h 470k|R75 2855 2875 h 680|R74 2855 2957 h 470k|R73 2855 3037 h 680|R72 2855 3115 h 470k|R71 2855 3195 h 680
 R105 3240 3025 h 1M|R233 3845 3095 h ?|R234 3845 3180 h ?|R64 2535 3525 v 10k|R68 2810 3525 v ?|R67 2900 3525 v 100k?
-R70 2225 3715 h 1M|R37 1135 4165 v ?|R235 2008 4500 v ?|R236 2388 4420 v ?|R237 2312 4630 v ?|R238 2397 4630 v ?
-R239 1905 4785 v ?|R240 1990 4785 v ?|R241 2160 4785 v ?|R242 2397 4785 v ?|R46 2640 5230 v ?|R48 2930 5225 v ?|R45 3020 5225 v ?
+R70 2225 3715 h 1M|R37 1135 4165 v ?|R235 2008 4500 v 1k|R236 2388 4420 v 3k|R237 2312 4630 v 10k|R238 2397 4630 v 91k
+R239 1905 4785 v 1k|R242 2397 4785 v 10k|R46 2640 5230 v 33k?|R48 2930 5225 v ?|R45 3020 5225 v ?
 R243 3295 5230 v ?|R49 3478 5230 v ?|R244 3170 4555 h ?|R245 3325 4555 h ?|R44 3590 4490 h ?|R246 3795 4685 h ?|R4 2100 745 v ?
 R6 2692 765 v ?|R2 2872 765 v ?|R3 2960 765 v ?""".replace("\n", "|").split("|"):
     r, x, y, o, v = a.split()
     two(r, int(x), int(y), o, {"?": "unreadable"}.get(v, v.replace("_", " ")), own=int(r[1:]) > 200,
         note="Code 300, probably 30 Ω: the range ladder has such steps (test 17). The resistor itself was not measured." if "300" in v else "")
 two("R38", 1235, 4165, "v", dnp=True)
+# read through a magnifier on 2027-01-01; the traces to the USB connector are not followed
+two("R35", 1800, 4500, "v", "0.3", "Code R300: 0.3 Ω, a current shunt by its value.", size="0805")
+for r, x in (("R240", 1990), ("R248", 2315)):
+    two(r, x, 4785, "v", "5.1k", "Code 512. Two of them next to the USB-C connector: probably CC1 and CC2 to ground. Not probed.", own=True)
+for r, x in (("R247", 2075), ("R241", 2160)):
+    two(r, x, 4785, "v", "22", "Code 220. Two of them next to the USB-C connector: probably in series with D+ and D−. Not probed.", own=True)
 # ---------- capacitors ----------
 for a in """C9 420 855 v|C8 527 855 v 0805|C5 727 855 v|C201 955 840 v 1206|C7 1040 1080 v 0805|C13 1150 1080 v 0805|C203 1187 1300 v|C204 1270 1300 v
 C10 1445 1310 v 0805|C12 1565 1310 v 0805|C11 1315 1418 h|C202 1415 2035 v|C205 262 1845 v|C206 615 2255 v|C207 645 2440 v|C208 455 2570 h
 C209 735 2730 v|C210 455 2845 h|C38 1735 3190 h|C43 1735 3280 h|C211 830 3750 h|C23 1820 1600 v|C24 1820 1855 v|C31 1690 2190 h|C30 2145 1380 v|C29 2500 1380 v
 C44 2095 2435 v|C28 2525 2435 v|C22 2855 2550 h|C63 2855 2712 h|C64 2855 3272 h|C65 3230 3125 h 0805|C26 3660 3100 h|C50 2625 3525 v|C51 2710 3525 v
 C56 2040 3715 h|C61 2400 3715 h|C55 2020 3940 h|C52 2220 3940 h|C212 2443 4190 v|C16 1340 4165 v|C19 1130 4465 v|C21 1230 4460 v 0805|C20 1335 4460 v 0805
-C18 1335 4615 h|C213 1965 4352 h|C35 1800 4500 v 0805|C14 1908 4500 v 0805|C214 2220 4610 v 0805|C215 2200 4430 h 1206|C216 2075 4785 v|C217 2315 4785 v
+C18 1335 4615 h|C213 1965 4352 h|C14 1908 4500 v 0805|C214 2220 4610 v 0805|C215 2200 4430 h 1206
 C49 2440 4945 h 0805|C41 2440 5050 h 0805|C218 2430 5225 v 0805|C219 2545 5230 v|C220 3390 5230 v|C221 3170 4465 h|C45 3555 4840 v 0805|C48 3655 4820 v
 C54 3800 4390 h|C59 3795 4770 h|C53 3795 4860 h|C1 2782 765 v|C3 3055 765 v""".replace("\n", "|").split("|"):
     r, x, y, o, *s = a.split()
@@ -203,14 +209,14 @@ part("D5", "D", 2110, 4977, [(1, 1950, 4980, 60, 110, ""), (2, 2270, 4982, 60, 1
 part("D201", "D", 2640, 4470, [(1, 2455, 4480, 60, 120, ""), (2, 2815, 4480, 60, 120, "")], "SS54?", "Schottky diode, marking partly visible.", own=True, box=(420, 200))
 part("D202", "D", 3400, 4850, [(1, 3400, 4680, 110, 60, ""), (2, 3400, 5010, 110, 60, "")], "", "", own=True, box=(170, 390))
 part("D203", "D", 3750, 4190, [(1, 3560, 4190, 60, 120, ""), (2, 3920, 4190, 50, 120, "")], "", "", own=True, box=(420, 210))
-part("LD1", "D", 2640, 4312, [(1, 2572, 4312, 50, 60, ""), (2, 2692, 4312, 50, 60, "")], "", "White part, maybe an LED or a fuse.", own=True, box=(200, 85))
+part("LD1", "D", 2640, 4312, [(1, 2572, 4312, 50, 60, ""), (2, 2692, 4312, 50, 60, "")], "", "Red LED, seen lit on 2027-01-01. Probably shows charging.", own=True, box=(200, 85))
 part("L2", "L", 1690, 2072, [(1, 1590, 2072, 50, 90, "left lead"), (2, 1795, 2072, 50, 90, "right lead")], "inductor", "", box=(290, 120))
 part("L201", "L", 935, 5050, [(1, 705, 5050, 60, 120, ""), (2, 1180, 5060, 60, 120, "")], "100 (10 µH)", "", own=True, box=(480, 430))
 part("L202", "L", 2855, 4810, [(1, 2860, 4575, 120, 60, ""), (2, 2860, 5060, 120, 60, "")], "", "", own=True, box=(430, 430))
 part("L203", "L", 3200, 4935, [(1, 3120, 4935, 40, 160, ""), (2, 3282, 4935, 40, 160, "")], "100 (10 µH)", "", own=True, box=(200, 190))
 part("CP1", "C", 1640, 4165, [(1, 1440, 4170, 60, 130, ""), (2, 1845, 4170, 60, 130, "")], "476C (47 µF 16 V)", "Tantalum, stripe on the right.", own=True, box=(480, 200))
 part("CP2", "C", 1400, 4790, [(1, 1265, 4790, 60, 140, ""), (2, 1545, 4790, 60, 140, "")], "tantalum", "Stripe on the right.", own=True, box=(350, 180))
-part("CP3", "C", 1725, 5150, [(1, 1725, 5030, 130, 60, ""), (2, 1725, 5290, 130, 60, "")], "tantalum", "Stripe at the bottom.", own=True, box=(180, 370))
+part("CP3", "C", 1725, 5150, [(1, 1725, 5030, 130, 60, ""), (2, 1725, 5290, 130, 60, "")], "476A (47 µF 10 V)", "Tantalum, stripe at the bottom.", own=True, box=(180, 370))
 # ---------- transistors ----------
 Yn = "Marked Y1, looks like an SS8050. Purpose unknown, typical pinout."
 B = {1: "base?", 2: "emitter?", 3: "collector?"}
