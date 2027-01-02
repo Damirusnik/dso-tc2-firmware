@@ -81,12 +81,23 @@ static void symbol(int code)
 static void leads(const struct obj *o)
 {
     if (o->len == 2 && o->size == 32 && o->fg == GREEN && o->name[0] >= 0x80 && o->y < 180) { pair = o->x < 108 ? 0 : o->x > 180 ? 2 : 1; wires(16, o->y + 15); }
+    if (o->len == 2 && o->size == 32 && o->fg == GREEN && o->name[0] >= 0x80 && o->y > 200) {           /* the lower of two diodes, between two neighbours */
+        int a = o->x < 144 ? 32 : 176; box(a, o->y + 15, o->x - 1, o->y + 17, GREEN); box(o->x + 32, o->y + 15, a + 111, o->y + 17, GREEN);
+    }
     if (o->len == 1 && o->size == 96 && o->x > 40 && o->x < 96 && o->y > 4 && o->y < 140) {
         int k = 0; while (k < 47 && !(o->dots[k / 8] & 0x80 >> k % 8)) k++;             /* the upper lead */
         box(32, o->y + 47, o->x - 1, o->y + 49, GREEN); box(o->x + k, o->y - 3, 143, o->y - 1, GREEN);
         for (k = 47; k && !(o->dots[95 * 6 + k / 8] & 0x80 >> k % 8);) k--;             /* and the lower one */
         box(o->x + k - 1, o->y + 96, 143, o->y + 98, GREEN);
     }
+}
+/* what the page leaves out of a transistor: the arrow of the channel (low two bits: 1 N, 2 P) and a diode between the two right leads (0x40 up, 0x80 down) */
+static void extras(int code, int t)
+{
+    if (code == PG_PMOS) for (int i = 0; i < 10; i++) { int h = i / 2, x = (t & 3) == 2 ? 99 - i : 90 + i; box(x, 138 - h, x, 139 + h, GREEN); }
+    if (!(t & 0xC0)) return;
+    box(121, 91, 122, 186, GREEN); box(116, t & 0x80 ? 143 : 133, 127, t & 0x80 ? 144 : 134, GREEN);
+    for (int i = 0; i < 8; i++) { int w = i * 5 / 7, y = t & 0x80 ? 142 - i : 135 + i; box(121 - w, y, 122 + w, y, GREEN); }
 }
 static void tabs(int active)
 {
@@ -121,7 +132,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
+        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || (code == PG_NPN && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }
@@ -134,6 +145,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         shown = 64 + item;
     }
     for (at = 0; (k = next(p + at, n - at, &o)); at += k) { if (o.fill) box(o.x, o.y, o.x2, o.y2, o.fg); else { if (shown > PG_FAIL && shown < PG_MENU) leads(&o); glyphs(&o); } }
+    if (n - at == 2 && (shown == PG_PMOS || shown == PG_NPN)) extras(shown, p[at]);
     return good ? count : -1 - count;
 }
 int tester_battery(const u8 *p, unsigned n)

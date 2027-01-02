@@ -70,7 +70,7 @@ class AppTest {
     /** dot by dot the same picture as tester.c makes */
     @Test fun testerPagesAreTheSameAsOnTheDevice() {
         val tool = File("../../ch32/build/page"); assumeTrue(tool.exists() && pages.exists()); var n = 0
-        for (set in listOf(listOf("parts/001"), listOf("parts/002"), listOf("parts/004"), listOf("parts/006"), listOf("parts/008"), listOf("parts/010"), listOf("parts/014"), listOf("parts/018"), listOf("buttons/001", "buttons/003"), listOf("parts/001", "parts/002"))) {
+        for (set in listOf(listOf("parts/001"), listOf("parts/002"), listOf("parts/004"), listOf("parts/006"), listOf("parts/008"), listOf("parts/010"), listOf("parts/014"), listOf("parts/018"), listOf("buttons/001", "buttons/003"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/111127-004-04"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/111507-006-04"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/111602-008-04"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/113607-022-07"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/113700-024-0B"), listOf("../fnirsi-tc2-pages-2027-01-02/day2/114546-030-03"), listOf("../fnirsi-tc2-pages-2027-01-02/002913-014-0C"), listOf("parts/001", "parts/002"))) {
             val f = set.map { File(pages, "$it.bin") }; val o = File(out, "c.565"); assertEquals(0, ProcessBuilder(listOf(tool.path, o.path) + f.map { it.path }).start().waitFor())
             val k = Page(); f.forEach { assertTrue(k.draw(it.readBytes())) }; val c = o.readBytes(); var bad = 0
             for (i in k.px.indices) { val v = (c[2 * i].toInt() and 255) or (c[2 * i + 1].toInt() and 255 shl 8); val e = (0xFF shl 24) or ((v shr 11) * 255 / 31 shl 16) or ((v shr 5 and 63) * 255 / 63 shl 8) or ((v and 31) * 255 / 31); if (k.px[i] != e) bad++ }

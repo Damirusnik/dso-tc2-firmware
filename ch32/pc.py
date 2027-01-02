@@ -217,10 +217,19 @@ class Page:
             if a[0] == "Fill": d.rectangle(a[1:5], col(a[5])); continue
             t, s, x, y, fg = a[:5]
             if 3 <= self.shown < 14 and len(t) == 2 and s == 32 and fg == 0x07E0 and t[0] >= 0x80 and y < 180: wires(16, y + 15, 0 if x < 108 else 2 if x > 180 else 1)         # a diode
+            if 3 <= self.shown < 14 and len(t) == 2 and s == 32 and fg == 0x07E0 and t[0] >= 0x80 and y > 200:                                                               # the lower of two
+                k = 32 if x < 144 else 176; [r[0] <= r[2] and r[3] < 240 and d.rectangle(r, green) for r in ((k, y + 15, x - 1, y + 17), (x + 32, y + 15, k + 111, y + 17))]
             if 3 <= self.shown < 14 and len(t) == 1 and s == 96 and 40 < x < 96 and 4 < y < 140:                                                                             # a transistor
                 row = lambda j: f"{int.from_bytes(a[6][0][1][6 * j:6 * j + 6], 'big'):048b}"; up, low = row(0).find("1"), row(95).rfind("1")
                 for r in ((32, y + 47, x - 1, y + 49), (x + (up if up >= 0 else 47), y - 3, 143, y - 1), (x + max(low, 0) - 1, y + 96, 143, y + 98)): r[0] <= r[2] and r[3] < 240 and d.rectangle(r, green)
             for w, g in a[6]: self.im.paste(col(a[5]), (x, a[3], x + w, a[3] + a[1])); self.im.paste(col(a[4]), (x, a[3]), Image.frombytes("1", (w, a[1]), g)); x += w
+        if self.shown in (7, 11) and raw[-1] == len(o):                                              # what the page leaves out: the arrow of the channel, the diode between the right leads
+            k, down = raw[-2], raw[-2] & 0x80
+            if self.shown == 7:
+                for i in range(10): x = 99 - i if k & 3 == 2 else 90 + i; d.rectangle((x, 138 - i // 2, x, 139 + i // 2), green)
+            if k & 0xC0:
+                d.rectangle((121, 91, 122, 186), green); d.rectangle((116, 143 if down else 133, 127, 144 if down else 134), green)
+                for i in range(8): w = i * 5 // 7; y = 142 - i if down else 135 + i; d.rectangle((121 - w, y, 122 + w, y), green)
         return True
 
 def texts(raw):
