@@ -1,5 +1,8 @@
 #include "tester.h"
 typedef uint8_t u8; typedef uint16_t u16;
+#ifndef LEAN
+#define LEAN 0
+#endif
 enum { W = 320, H = 240, TITLE = 0x2B12, SOCKET = 0x7FFF, PANEL_ = 0x2945, INK = 0xFFFF, GREEN = 0x07E0, DARK = 0x0000, OUTLINE = 0x5D9F };
 
 struct obj { const u8 *name, *dots; int len, size, x, y, fg, bg, x2, y2, fill; };
@@ -56,21 +59,26 @@ static void wires(int half, int y)
     int a = num[pair == 2], b = num[pair ? 2 : 1], m = middle();
     box(a - 1, y, m - half, y + 2, GREEN); box(m + half - 1, y, b + 1, y + 2, GREEN); box(a - 1, y, a + 1, 205, GREEN); box(b - 1, y, b + 1, 205, GREEN);
 }
+static __attribute__((noinline)) void body(int x1, int y1, int x2, int y2) { box(x1, y1, x2, y2, GREEN); box(x1 + 3, y1 + 3, x2 - 3, y2 - 3, DARK); }      /* of a resistor */
+/* LEAN: the trial in RAM leaves out the symbols that have been looked at on the device, to have room for the longest page; the flash build has them all */
 static void symbol(int code)
 {
     int m = middle();
     if (code == PG_RESISTOR && (pair == 5 || pair == 7)) {          /* a trimmer with socket 1 or 3 in the middle: one between 1 and 3, the other below, between two neighbours */
         int x = pair == 5 ? 88 : 232; pair = 1; wires(44, 159);
-        for (int i = 0; i < 3; i++) frame(116 + i, 145 + i, 203 - i, 175 - i, GREEN), frame(x - 44 + i, 209 + i, x + 43 - i, 238 - i, GREEN);
+        body(116, 145, 203, 175); body(x - 44, 209, x + 43, 238);
         box(x - 55, 222, x - 45, 224, GREEN); box(x + 44, 222, x + 55, 224, GREEN);
-    } else if (code == PG_RESISTOR) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
+    } else if (code == PG_RESISTOR && (LEAN < 1 || pair == 4)) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
         if (two) pair = 2 * k, m = middle();
-        wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN);
+        wires(44, 164); body(m - 44, 150, m + 43, 180);
     }
-    if (code == PG_CELL && pair == 10) {           /* plus in socket 1, minus in 3; the other ways round are not known yet */
-        pair = 1; wires(7, 149); box(153, 135, 159, 165, GREEN); box(162, 138, 168, 161, GREEN); box(139, 140, 147, 141, GREEN); box(142, 137, 143, 145, GREEN);
+    if (code == PG_CELL && (pair < 3 || (pair > 8 && pair < 12))) {          /* 0 to 2: plus on the left, 9 to 11: on the right (11 by analogy, not seen) */
+        static const signed char bar[4][4] = { { -7, 5, -1, 35 }, { 2, 8, 8, 31 }, { -21, 10, -13, 11 }, { -18, 7, -17, 15 } };
+        int r = pair > 8; if (r) pair -= 9;
+        m = middle(); wires(7, 149);
+        for (int i = 0; i < 4; i++) { const signed char *b = bar[i]; box(m + (r ? -b[2] : b[0]), 130 + b[1], m + (r ? -b[0] : b[2]), 130 + b[3], GREEN); }
     }
-    if (code == PG_CAPACITOR) { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN); }
+    if (LEAN < 1 && code == PG_CAPACITOR) { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN); }
     if (code == PG_INDUCTOR) {                     /* between the two values: four arcs */
         static const u8 arc[12] = { 8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0 };
         wires(40, 148);
@@ -132,7 +140,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x19FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || ((code == PG_NPN || code == PG_IGBT) && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 8, 11 and 12 are known */
+        if (!(0x19FE >> code & 1) || (code == PG_CELL && p[n - 2] > 2 && (p[n - 2] < 9 || p[n - 2] > 11)) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || ((code == PG_NPN || code == PG_IGBT) && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 8, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }

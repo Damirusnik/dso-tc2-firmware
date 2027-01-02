@@ -73,7 +73,11 @@ class Page {
                 for (i in 0..2) { frame(116 + i, 145 + i, 203 - i, 175 - i, GREEN); frame(x - 44 + i, 209 + i, x + 43 - i, 238 - i, GREEN) }
                 box(x - 55, 222, x - 45, 224, GREEN); box(x + 44, 222, x + 55, 224, GREEN)
             } else for (q in if (pair == 4) listOf(0, 2) else listOf(pair)) { pair = q; val c = middle(); wires(44, 164); for (i in 0..2) frame(c - 44 + i, 150 + i, c + 43 - i, 180 - i, GREEN) }
-            12 -> if (pair == 10) { pair = 1; wires(7, 149); box(153, 135, 159, 165, GREEN); box(162, 138, 168, 161, GREEN); box(139, 140, 147, 141, GREEN); box(142, 137, 143, 145, GREEN) }      // a battery, plus in socket 1
+            12 -> if (pair in 0..2 || pair in 9..11) {          // a battery: plus on the left, from 9 on the right (11 by analogy)
+                val r = pair > 8; pair %= 9; val c = middle(); wires(7, 149)
+                fun bar(a: Int, y1: Int, e: Int, y2: Int) = if (r) box(c - e, y1, c - a, y2, GREEN) else box(c + a, y1, c + e, y2, GREEN)
+                bar(-7, 135, -1, 165); bar(2, 138, 8, 161); bar(-21, 140, -13, 141); bar(-18, 137, -17, 145)
+            }
             5 -> { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN) }
             6 -> {
                 val arc = intArrayOf(8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0); wires(40, 148)

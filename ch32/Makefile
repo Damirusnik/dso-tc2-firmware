@@ -21,7 +21,7 @@ build/flash.elf: $(DEP) flash.ld
 	arm-none-eabi-size $@
 comma := ,
 build/ram%.elf: $(DEP) build/f%/font.h ram.ld
-	$(CC) $(subst -Ibuild,-Ibuild/f$*,$(CFLAGS)) -flto -fwhole-program -USTRIP -DSTRIP=8 -DHSHIFT=3 $(TXT) -DPART=$* -DNAME='"0.2 ch32 ram$*"' -nostdlib -Wl,--gc-sections$(if $(filter 2 4,$*),$(comma)--defsym=_reserve=832),-T,ram.ld $(SRC) -lgcc -o $@
+	$(CC) $(subst -Ibuild,-Ibuild/f$*,$(CFLAGS)) -flto -fwhole-program -USTRIP -DSTRIP=8 -DHSHIFT=3 $(if $(filter 2,$*),-fno-tree-loop-im -DLEAN=1) $(TXT) -DPART=$* -DNAME='"0.2 ch32 ram$*"' -nostdlib -Wl,--gc-sections$(if $(filter 2 4,$*),$(comma)--defsym=_reserve=832),-T,ram.ld $(SRC) -lgcc -o $@
 	arm-none-eabi-size $@
 build/%.bin: build/%.elf
 	arm-none-eabi-objcopy -O binary $< $@
