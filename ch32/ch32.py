@@ -82,7 +82,7 @@ class Chip:
 def image(part):
     b = (HERE / f"build/ram{part}.bin").read_bytes(); s = symbols(part)
     assert s["entry"] == RAM and len(b) <= s["_bss"] - RAM and s["_stack"] == TOP and s["_cap_end"] <= TOP - 832       # the stack: up to 664 bytes used, measured
-    assert part != 2 or s["_cap_end"] - s["_cap"] >= 3400, "the longest known tester page has 3194 bytes"
+    assert part != 2 or s["_cap_end"] - s["_cap"] >= 4200, "the longest known tester page has 4115 bytes"
     dis = subprocess.run(["arm-none-eabi-objdump", "-d", HERE / f"build/ram{part}.elf"], capture_output=True, text=True, check=True).stdout
     words = [int(l.split()[-1], 16) for l in dis.splitlines() if ".word" in l]; assert len(words) > 20
     assert not [hex(v) for v in words if v >> 20 == 0x080 or v >> 12 == 0x40022], "the program refers to the flash"

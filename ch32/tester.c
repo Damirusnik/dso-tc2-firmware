@@ -60,6 +60,9 @@ static void symbol(int code)
 {
     int m = middle();
     if (code == PG_RESISTOR) { wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN); }
+    if (code == PG_CELL && pair == 10) {           /* plus in socket 1, minus in 3; the other ways round are not known yet */
+        pair = 1; wires(7, 149); box(153, 135, 159, 165, GREEN); box(162, 138, 168, 161, GREEN); box(139, 140, 147, 141, GREEN); box(142, 137, 143, 145, GREEN);
+    }
     if (code == PG_CAPACITOR) { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN); }
     if (code == PG_INDUCTOR) {                     /* between the two values: four arcs */
         static const u8 arc[12] = { 8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0 };
@@ -93,6 +96,8 @@ static void voltmeter(int y)
 }
 
 static int shown;                                  /* what is on the screen: 0 nothing known, a result code, 32 + tab, 64 + item of the Function page */
+static int unknown;
+int tester_unknown(void) { return unknown; }
 void tester_reset(void) { shown = 0; }
 int tester_page(int code, const u8 *p, unsigned n)
 {
@@ -104,11 +109,12 @@ int tester_page(int code, const u8 *p, unsigned n)
         at += k; count++;
     }
     int good = count && n - at <= 5 && n > at && p[n - 1] == count;
-    if (!count) return -1;
+    unknown = 0; if (!count) return -1;
     if (code >= PG_TESTING && code < PG_MENU && tab < 0) {                            /* a result: a new screen every time */
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
+        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10)) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }

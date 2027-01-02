@@ -391,6 +391,13 @@ static void tester_loop(void)
     int r = tester_page(page_code, page_buf + 3, page_len - 3), v = tester_battery(page_buf + 3, page_len - 3);
     if (r < 0) S.page_err++;
     if (v) bat_mv = v;
+#if PART == 7
+    if (tester_unknown()) {                                          /* for a photo: the owner of such a part can report the numbers */
+        static const char hex[] = "0123456789ABCDEF"; char t[] = "Unknown page .. .."; int k = tester_unknown();
+        for (int i = 0; i < 4; i++) t[13 + i + i / 2] = hex[k >> (12 - 4 * i) & 15];
+        for (int i = 0; t[i]; i++) { const unsigned char *g = ui_glyph(t[i]); lcd_window(8 + 8 * i, 44, 15 + 8 * i, 59); for (int j = 0; j < 128; j++) lcd_dot(g[j / 8] & 0x80 >> j % 8 ? 0xFFE0 : 0); }
+    }
+#endif
     /* the next page overwrites this one; the computer has until then to fetch it */
     u32 keep = page_len; next_page(); page_len = keep;
 }
