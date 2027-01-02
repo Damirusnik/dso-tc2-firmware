@@ -50,6 +50,7 @@ class Chip:
         if ~r(RCC + 0x18) & 0x21C or ~r(RCC + 0x14) & 1: bad.append("ADC, DMA or ports without a clock: is it in oscilloscope mode?")
         if cold: bad = []                                           # the program sets up clock and pins by itself
         print(f"core {r(0xE000EDF0):08x}, clock {cfg:08x} = {8 * ((cfg >> 18 & 15) + 2)} MHz, ADC clock / {2 * ((cfg >> 14 & 3) + 1)}, key lines {r(A + 8) >> 4 & 15:04b}")
+        if all(r(A + 8) & 0xB0 for _ in range(20)): bad.append("a key is down, or the tester chip is still in the tester: its key lines carry SPI then and the menu would scroll by itself. Unplug USB, switch off and on, stay in the start menu")
         return bad
 
     def state(self):
@@ -137,6 +138,7 @@ def selftest():
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
         assert Chip(Fake(m=m)).check(), m                           # wrong chip, wrong pins, no clock: refused
         assert bool(Chip(Fake(m=m)).check(True)) == (min(m) > 0xE0000000), m                     # only the wrong chip matters to program 2
+    f = Fake(m={A + 8: 0x50}); assert "still in the tester" in Chip(f).check(True)[0]; assert not Chip(Fake(m={A + 8: 0x40})).check(True)          # PA6 is not a key line
     for stuck in (DMA + 8, RAM):
         f = Fake(stuck=stuck, m={RAM: 5})
         try: Chip(f).run(b); raise AssertionError("started")
