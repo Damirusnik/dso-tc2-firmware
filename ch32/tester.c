@@ -25,6 +25,7 @@ static unsigned next(const u8 *p, unsigned n, struct obj *o)
 static int same(const struct obj *o, const char *s) { int i = 0; while (i < o->len && s[i] && o->name[i] == (u8)s[i]) i++; return i == o->len && !s[i]; }
 
 static void box(int x1, int y1, int x2, int y2, int c) { lcd_window(x1, y1, x2, y2); lcd_fill(c, (x2 - x1 + 1) * (y2 - y1 + 1)); }
+static __attribute__((noinline)) void line(int x1, int y1, int x2, int y2) { box(x1, y1, x2, y2, GREEN); }          /* one argument less in some forty calls */
 static void frame(int x1, int y1, int x2, int y2, int c) { box(x1, y1, x2, y1, c); box(x1, y2, x2, y2, c); box(x1, y1, x1, y2, c); box(x2, y1, x2, y2, c); }
 static void rounded(int x1, int y1, int x2, int y2, int c, int top_only)
 {
@@ -58,9 +59,9 @@ static void wires(int half, int y)
 {
     if (pair > 2) return;
     int a = num[pair == 2], b = num[pair ? 2 : 1], m = middle();
-    box(a - 1, y, m - half, y + 2, GREEN); box(m + half - 1, y, b + 1, y + 2, GREEN); box(a - 1, y, a + 1, 205, GREEN); box(b - 1, y, b + 1, 205, GREEN);
+    line(a - 1, y, m - half, y + 2); line(m + half - 1, y, b + 1, y + 2); line(a - 1, y, a + 1, 205); line(b - 1, y, b + 1, 205);
 }
-static __attribute__((noinline)) void body(int x1, int y1, int x2, int y2) { box(x1, y1, x2, y2, GREEN); box(x1 + 3, y1 + 3, x2 - 3, y2 - 3, DARK); }      /* of a resistor */
+static __attribute__((noinline)) void body(int x1, int y1, int x2, int y2) { line(x1, y1, x2, y2); box(x1 + 3, y1 + 3, x2 - 3, y2 - 3, DARK); }      /* of a resistor */
 /* LEAN: the trial in RAM leaves out the symbols that have been looked at on the device, to have room for the longest page; the flash build has them all */
 static void symbol(int code)
 {
@@ -68,7 +69,7 @@ static void symbol(int code)
     if (code == PG_RESISTOR && (pair == 5 || pair == 7)) {          /* a trimmer with socket 1 or 3 in the middle: one between 1 and 3, the other below, between two neighbours */
         int x = pair == 5 ? 88 : 232; pair = 1; wires(44, 159);
         body(116, 145, 203, 175); body(x - 44, 209, x + 43, 238);
-        box(x - 55, 222, x - 45, 224, GREEN); box(x + 44, 222, x + 55, 224, GREEN);
+        line(x - 55, 222, x - 45, 224); line(x + 44, 222, x + 55, 224);
     } else if (code == PG_RESISTOR && (LEAN < 1 || pair == 4)) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
         if (two) pair = 2 * k, m = middle();
         wires(44, 164); body(m - 44, 150, m + 43, 180);
@@ -77,13 +78,13 @@ static void symbol(int code)
         static const signed char bar[4][4] = { { -7, 5, -1, 35 }, { 2, 8, 8, 31 }, { -21, 10, -13, 11 }, { -18, 7, -17, 15 } };
         int r = pair > 8; if (r) pair -= 9;
         m = middle(); wires(7, 149);
-        for (int i = 0; i < 4; i++) { const signed char *b = bar[i]; box(m + (r ? -b[2] : b[0]), 130 + b[1], m + (r ? -b[0] : b[2]), 130 + b[3], GREEN); }
+        for (int i = 0; i < 4; i++) { const signed char *b = bar[i]; line(m + (r ? -b[2] : b[0]), 130 + b[1], m + (r ? -b[0] : b[2]), 130 + b[3]); }
     }
-    if (LEAN < 1 && code == PG_CAPACITOR) { wires(8, 164); box(m - 10, 144, m - 7, 186, GREEN); box(m + 6, 144, m + 9, 186, GREEN); }
+    if (LEAN < 1 && code == PG_CAPACITOR) { wires(8, 164); line(m - 10, 144, m - 7, 186); line(m + 6, 144, m + 9, 186); }
     if (code == PG_INDUCTOR) {                     /* between the two values: four arcs */
         static const u8 arc[12] = { 8, 6, 4, 3, 2, 2, 1, 1, 0, 0, 0, 0 };
         wires(40, 148);
-        for (int k = 0; k < 4; k++) for (int j = 0; j < 12; j++) { int x = m - 40 + 20 * k, y = 139 + j, a = arc[j], b = j ? arc[j - 1] + 1 : 10; if (b < a + 3) b = a + 3; if (b > 10) b = 10; box(x + a, y, x + b - 1, y, GREEN); box(x + 20 - b, y, x + 19 - a, y, GREEN); }
+        for (int k = 0; k < 4; k++) for (int j = 0; j < 12; j++) { int x = m - 40 + 20 * k, y = 139 + j, a = arc[j], b = j ? arc[j - 1] + 1 : 10; if (b < a + 3) b = a + 3; if (b > 10) b = 10; line(x + a, y, x + b - 1, y); line(x + 20 - b, y, x + 19 - a, y); }
     }
 }
 /* a diode is a letter of the page with its own short wires, a transistor one of 96 dots: join them to the numbers beside them */
@@ -91,22 +92,32 @@ static void leads(const struct obj *o)
 {
     if (o->len == 2 && o->size == 32 && o->fg == GREEN && o->name[0] >= 0x80 && o->y < 180) { pair = o->x < 108 ? 0 : o->x > 180 ? 2 : 1; wires(16, o->y + 15); }
     if (o->len == 2 && o->size == 32 && o->fg == GREEN && o->name[0] >= 0x80 && o->y > 200) {           /* the lower of two diodes, between two neighbours */
-        int a = o->x < 144 ? 32 : 176; box(a, o->y + 15, o->x - 1, o->y + 17, GREEN); box(o->x + 32, o->y + 15, a + 111, o->y + 17, GREEN);
+        int a = o->x < 144 ? 32 : 176; line(a, o->y + 15, o->x - 1, o->y + 17); line(o->x + 32, o->y + 15, a + 111, o->y + 17);
     }
     if (o->len == 1 && o->size == 96 && o->x > 40 && o->x < 96 && o->y > 4 && o->y < 140) {
         int k = 0; while (k < 47 && !(o->dots[k / 8] & 0x80 >> k % 8)) k++;             /* the upper lead */
-        box(32, o->y + 47, o->x - 1, o->y + 49, GREEN); box(o->x + k, o->y - 3, 143, o->y - 1, GREEN);
+        line(32, o->y + 47, o->x - 1, o->y + 49); line(o->x + k, o->y - 3, 143, o->y - 1);
         for (k = 47; k && !(o->dots[95 * 6 + k / 8] & 0x80 >> k % 8);) k--;             /* and the lower one */
-        box(o->x + k - 1, o->y + 96, 143, o->y + 98, GREEN);
+        line(o->x + k - 1, o->y + 96, 143, o->y + 98);
     }
 }
 /* what the page leaves out of a transistor: the arrow of the channel (low two bits: 1 N, 2 P) and a diode between the two right leads (0x40 up, 0x80 down) */
 static void extras(int code, int t)
 {
-    if (code == PG_PMOS) for (int i = 0; i < 10; i++) { int h = i / 2, x = (t & 3) == 2 ? 99 - i : 90 + i; box(x, 138 - h, x, 139 + h, GREEN); }
+    if (code == PG_PMOS) for (int i = 0; i < 10; i++) { int h = i / 2, x = (t & 3) == 2 ? 99 - i : 90 + i; line(x, 138 - h, x, 139 + h); }
     if (!(t & 0xC0)) return;
-    box(121, 91, 122, 186, GREEN); box(116, t & 0x80 ? 143 : 133, 127, t & 0x80 ? 144 : 134, GREEN);
-    for (int i = 0; i < 8; i++) { int w = i * 5 / 7, y = t & 0x80 ? 142 - i : 135 + i; box(121 - w, y, 122 + w, y, GREEN); }
+    line(121, 91, 122, 186); line(116, t & 0x80 ? 143 : 133, 127, t & 0x80 ? 144 : 134);
+    for (int i = 0; i < 8; i++) { int w = i * 5 / 7, y = t & 0x80 ? 142 - i : 135 + i; line(121 - w, y, 122 + w, y); }
+}
+/* infrared: a wave above each of the two codes, high bit first; low 5 dots, then high 5 dots for a 0 and 10 for a 1 */
+static void wave(const u8 *c)
+{
+    for (int i = 0, x = 58, y = 64; i < 32; i++) {
+        if (i == 16) x = 58, y = 160;
+        int w = c[i / 8] & 0x80 >> i % 8 ? 15 : 10;
+        line(x, y, x, y + 32); line(x, y + 32, x + 5, y + 32); line(x + 5, y, x + 5, y + 32); line(x + 5, y, x + w, y);
+        x += w; line(x, y, x, y + 32);
+    }
 }
 static void tabs(int active)
 {
@@ -155,6 +166,7 @@ int tester_page(int code, const u8 *p, unsigned n)
     }
     for (at = 0; (k = next(p + at, n - at, &o)); at += k) { if (o.fill) box(o.x, o.y, o.x2, o.y2, o.fg); else { if (shown > PG_FAIL && shown < PG_MENU) leads(&o); glyphs(&o); } }
     if (n - at == 2 && (shown == PG_PMOS || shown == PG_IGBT || shown == PG_NPN)) extras(shown, p[at]);
+    if (n - at == 5 && shown == PG_IR) wave(p + at);                                 /* the four bytes of the code stand in front of the number of objects */
     return good ? count : -1 - count;
 }
 int tester_battery(const u8 *p, unsigned n)

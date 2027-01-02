@@ -232,6 +232,11 @@ class Page:
             if k & 0xC0:
                 d.rectangle((121, 91, 122, 186), green); d.rectangle((116, 143 if down else 133, 127, 144 if down else 134), green)
                 for i in range(8): w = i * 5 // 7; y = 142 - i if down else 135 + i; d.rectangle((121 - w, y, 122 + w, y), green)
+        if self.shown == 13 and raw[-1] == len(o):                                                      # infrared: a wave above each code, high bit first, low 5 dots, high 5 or 10
+            for y, c in (64, raw[-5:-3]), (160, raw[-3:-1]):
+                p = [(58, y)]
+                for bit in f"{int.from_bytes(c, 'big'):016b}": x = p[-1][0]; w = 15 if bit == "1" else 10; p += [(x, y + 32), (x + 5, y + 32), (x + 5, y), (x + w, y)]
+                d.line(p + [(p[-1][0], y + 32)], green)
         return True
 
 def texts(raw):

@@ -85,6 +85,16 @@ class Page {
             }
         }
     }
+    /** infrared: a wave above each of the two codes, high bit first; low 5 dots, then high 5 dots for a 0 and 10 for a 1 */
+    private fun wave(raw: ByteArray, at: Int) {
+        for (r in 0..1) { var x = 58; val y = 64 + 96 * r
+            for (i in 0..15) {
+                val w = if (raw[at + 2 * r + i / 8].toInt() and (0x80 shr i % 8) != 0) 15 else 10
+                box(x, y, x, y + 32, GREEN); box(x, y + 32, x + 5, y + 32, GREEN); box(x + 5, y, x + 5, y + 32, GREEN); box(x + 5, y, x + w, y, GREEN)
+                x += w; box(x, y, x, y + 32, GREEN)
+            }
+        }
+    }
     /** what the page leaves out of a transistor: the arrow of the channel (low two bits: 1 N, 2 P) and a diode between the two right leads (0x40 up, 0x80 down) */
     private fun extras(code: Int, t: Int) {
         if (code == 7) for (i in 0..9) { val x = if (t and 3 == 2) 99 - i else 90 + i; box(x, 138 - i / 2, x, 139 + i / 2, GREEN) }
@@ -128,6 +138,7 @@ class Page {
         }
         for (a in o) if (a.fill) box(a.x, a.y, a.x2, a.y2, a.fg) else { if (shown in 3..13) leads(a, raw); glyphs(a, raw) }
         if ((shown == 7 || shown == 8 || shown == 11) && raw.last().toInt() and 255 == o.size) extras(shown, raw[raw.size - 2].toInt() and 255)
+        if (shown == 13 && raw.last().toInt() and 255 == o.size) wave(raw, raw.size - 5)
         return true
     }
     /** the texts in reading order, without the pictures that are letters too */
