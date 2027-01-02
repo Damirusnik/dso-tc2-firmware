@@ -15,7 +15,7 @@ class Page {
             val t = b.copyOfRange(p, q)
             if (String(t, Charsets.ISO_8859_1) == "Fill") {
                 if (q + 11 > b.size) return out
-                val o = Obj(t, 0, be(q + 1), be(q + 3), be(q + 5), be(q + 7), be(q + 9), 0, 0, true)
+                val o = Obj(t, 0, be(q + 1), be(q + 3), be(q + 5).let { if (it == W) W - 1 else it }, be(q + 7), be(q + 9), 0, 0, true)
                 if (o.x > o.x2 || o.y > o.y2 || o.x2 >= W || o.y2 >= H) return out
                 out.add(o); p = q + 11; continue
             }

@@ -15,6 +15,7 @@ static unsigned next(const u8 *p, unsigned n, struct obj *o)
     o->name = p; o->len = k; o->fill = k == 4 && p[0] == 'F' && p[1] == 'i' && p[2] == 'l' && p[3] == 'l';
     const u8 *q = p + k + 1;
     if (o->fill) { if (k + 11 > n) return 0; o->x = be(q); o->y = be(q + 2); o->x2 = be(q + 4); o->y2 = be(q + 6); o->fg = be(q + 8);
+        if (o->x2 == W) o->x2 = W - 1;                              /* the infrared page fills one dot too far */
         return o->x <= o->x2 && o->y <= o->y2 && o->x2 < W && o->y2 < H ? k + 11 : 0; }
     o->size = q[0]; o->x = be(q + 1); o->y = be(q + 3); o->fg = be(q + 5); o->bg = be(q + 7); o->dots = q + 9;
     if (o->size < 8 || o->size > 96 || o->x >= W || o->y >= H) return 0;
@@ -140,7 +141,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x19FE >> code & 1) || (code == PG_CELL && p[n - 2] > 2 && (p[n - 2] < 9 || p[n - 2] > 11)) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || ((code == PG_NPN || code == PG_IGBT) && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 8, 11 and 12 are known */
+        if (!(0x39FE >> code & 1) || (code == PG_CELL && p[n - 2] > 2 && (p[n - 2] < 9 || p[n - 2] > 11)) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || ((code == PG_NPN || code == PG_IGBT) && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 8 and 11 to 13 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }

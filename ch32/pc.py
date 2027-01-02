@@ -154,7 +154,7 @@ def objects(b):
         if q < 0 or not t or len(t) > 60 or q + 10 > len(b): return out
         if t == b"Fill":
             if q + 11 > len(b): return out
-            v = struct.unpack_from(">5H", b, q + 1)
+            v = struct.unpack_from(">5H", b, q + 1); v = v[:2] + (319 if v[2] == 320 else v[2],) + v[3:]          # the infrared page fills one dot too far
             if not (v[0] <= v[2] < 320 and v[1] <= v[3] < 240): return out
             out.append(("Fill",) + v); p = q + 11; continue
         s, x, y, fg, bg = struct.unpack_from(">BHHHH", b, q + 1); g, i, p2 = [], 0, q + 10
