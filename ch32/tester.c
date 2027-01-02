@@ -59,7 +59,11 @@ static void wires(int half, int y)
 static void symbol(int code)
 {
     int m = middle();
-    if (code == PG_RESISTOR) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
+    if (code == PG_RESISTOR && (pair == 5 || pair == 7)) {          /* a trimmer with socket 1 or 3 in the middle: one between 1 and 3, the other below, between two neighbours */
+        int x = pair == 5 ? 88 : 232; pair = 1; wires(44, 159);
+        for (int i = 0; i < 3; i++) frame(116 + i, 145 + i, 203 - i, 175 - i, GREEN), frame(x - 44 + i, 209 + i, x + 43 - i, 238 - i, GREEN);
+        box(x - 55, 222, x - 45, 224, GREEN); box(x + 44, 222, x + 55, 224, GREEN);
+    } else if (code == PG_RESISTOR) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
         if (two) pair = 2 * k, m = middle();
         wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN);
     }
@@ -117,7 +121,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] == 4))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
+        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }
