@@ -87,11 +87,11 @@ class Page {
     }
     /** infrared: a wave above each of the two codes, high bit first; low 5 dots, then high 5 dots for a 0 and 10 for a 1 */
     private fun wave(raw: ByteArray, at: Int) {
-        for (r in 0..1) { var x = 58; val y = 64 + 96 * r
+        for (r in 0..1) { var x = 58; val y = 65 + 96 * r
             for (i in 0..15) {
                 val w = if (raw[at + 2 * r + i / 8].toInt() and (0x80 shr i % 8) != 0) 15 else 10
-                box(x, y, x, y + 32, GREEN); box(x, y + 32, x + 5, y + 32, GREEN); box(x + 5, y, x + 5, y + 32, GREEN); box(x + 5, y, x + w, y, GREEN)
-                x += w; box(x, y, x, y + 32, GREEN)
+                box(x, y, x, y + 31, GREEN); box(x, y + 31, x + 5, y + 31, GREEN); box(x + 5, y, x + 5, y + 31, GREEN); box(x + 5, y, x + w, y, GREEN)
+                x += w; box(x, y, x, y + 31, GREEN)
             }
         }
     }

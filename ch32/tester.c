@@ -112,11 +112,11 @@ static void extras(int code, int t)
 /* infrared: a wave above each of the two codes, high bit first; low 5 dots, then high 5 dots for a 0 and 10 for a 1 */
 static void wave(const u8 *c)
 {
-    for (int i = 0, x = 58, y = 64; i < 32; i++) {
-        if (i == 16) x = 58, y = 160;
+    for (int i = 0, x = 58, y = 65; i < 32; i++) {
+        if (i == 16) x = 58, y = 161;
         int w = c[i / 8] & 0x80 >> i % 8 ? 15 : 10;
-        line(x, y, x, y + 32); line(x, y + 32, x + 5, y + 32); line(x + 5, y, x + 5, y + 32); line(x + 5, y, x + w, y);
-        x += w; line(x, y, x, y + 32);
+        line(x, y, x, y + 31); line(x, y + 31, x + 5, y + 31); line(x + 5, y, x + 5, y + 31); line(x + 5, y, x + w, y);
+        x += w; line(x, y, x, y + 31);
     }
 }
 static void tabs(int active)
