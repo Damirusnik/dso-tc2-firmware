@@ -38,7 +38,7 @@ class Chip:
         assert RAM <= a and a + 4 * len(words) <= TOP or a in QUIET and words == [0] or (a, words) in [FORGET] + NO_IRQ, hex(a)
         self.t.write_memory_block32(a, words)
 
-    def check(self, cold=False):
+    def check(self, cold=False, load=True):
         r, bad = self.r, []
         if r(0xE0042000) & 0xFFF != 0x410 or r(0xE000ED00) >> 4 & 0xFFF != 0xC23: return ["this is not the CH32"]
         out = lambda v: v & 3 and not v & 12                        # push-pull output
@@ -50,7 +50,7 @@ class Chip:
         if ~r(RCC + 0x18) & 0x21C or ~r(RCC + 0x14) & 1: bad.append("ADC, DMA or ports without a clock: is it in oscilloscope mode?")
         if cold: bad = []                                           # the program sets up clock and pins by itself
         print(f"core {r(0xE000EDF0):08x}, clock {cfg:08x} = {8 * ((cfg >> 18 & 15) + 2)} MHz, ADC clock / {2 * ((cfg >> 14 & 3) + 1)}, key lines {r(A + 8) >> 4 & 15:04b}")
-        if all(r(A + 8) & 0xB0 for _ in range(20)): bad.append("a key is down, or the tester chip is still in the tester: its key lines carry SPI then and the menu would scroll by itself. Unplug USB, switch off and on, stay in the start menu")
+        if load and all(r(A + 8) & 0xB0 for _ in range(20)): bad.append("a key is down, or the tester chip is still in the tester: its key lines carry SPI then and the menu would scroll by itself. Unplug USB, switch off and on, stay in the start menu")
         return bad
 
     def state(self):
@@ -101,7 +101,7 @@ def show(c, seconds=1.0):
 def main(what, part=None, nano=None):
     b = part and image(int(part))
     def work(t):
-        c = Chip(t); bad = c.check(what == "state" or part == "2")
+        c = Chip(t); bad = c.check(what == "state" or part == "2", what != "state")
         if bad: sys.exit("refused: " + ", ".join(bad))
         if what == "check": return print("pins and clock are fine;", "our program is running" if c.state() else "vendor firmware")
         if what == "run": c.run(b); time.sleep(.5)
@@ -138,7 +138,7 @@ def selftest():
     for m in ({0xE0042000: 0x0CC1}, {0xE000ED00: 0x410FC241}, {B: 0x33343333}, {C + 4: 0x34300000}, {RCC + 4: 0}, {RCC + 0x14: 0}):
         assert Chip(Fake(m=m)).check(), m                           # wrong chip, wrong pins, no clock: refused
         assert bool(Chip(Fake(m=m)).check(True)) == (min(m) > 0xE0000000), m                     # only the wrong chip matters to program 2
-    f = Fake(m={A + 8: 0x50}); assert "still in the tester" in Chip(f).check(True)[0]; assert not Chip(Fake(m={A + 8: 0x40})).check(True)          # PA6 is not a key line
+    f = Fake(m={A + 8: 0x50}); assert "still in the tester" in Chip(f).check(True)[0]; assert not Chip(f).check(True, False) and not Chip(Fake(m={A + 8: 0x40})).check(True)          # PA6 is not a key line
     for stuck in (DMA + 8, RAM):
         f = Fake(stuck=stuck, m={RAM: 5})
         try: Chip(f).run(b); raise AssertionError("started")
