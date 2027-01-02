@@ -123,7 +123,7 @@ class Page {
             if (item == 3) frame(190, 144, 293, 160, OUTLINE)
         }
         for (a in o) if (a.fill) box(a.x, a.y, a.x2, a.y2, a.fg) else { if (shown in 3..13) leads(a, raw); glyphs(a, raw) }
-        if ((shown == 7 || shown == 11) && raw.last().toInt() and 255 == o.size) extras(shown, raw[raw.size - 2].toInt() and 255)
+        if ((shown == 7 || shown == 8 || shown == 11) && raw.last().toInt() and 255 == o.size) extras(shown, raw[raw.size - 2].toInt() and 255)
         return true
     }
     /** the texts in reading order, without the pictures that are letters too */

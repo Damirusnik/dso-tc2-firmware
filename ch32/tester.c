@@ -132,7 +132,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || (code == PG_NPN && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
+        if (!(0x19FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code == PG_PMOS && (p[n - 2] & 0x3C) != 0x14) || ((code == PG_NPN || code == PG_IGBT) && p[n - 2] & 0x3C) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] != 3 && p[n - 2] != 6 && p[n - 2] < 8))) unknown = code << 8 | p[n - 2];         /* 1 to 8, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }
@@ -145,7 +145,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         shown = 64 + item;
     }
     for (at = 0; (k = next(p + at, n - at, &o)); at += k) { if (o.fill) box(o.x, o.y, o.x2, o.y2, o.fg); else { if (shown > PG_FAIL && shown < PG_MENU) leads(&o); glyphs(&o); } }
-    if (n - at == 2 && (shown == PG_PMOS || shown == PG_NPN)) extras(shown, p[at]);
+    if (n - at == 2 && (shown == PG_PMOS || shown == PG_IGBT || shown == PG_NPN)) extras(shown, p[at]);
     return good ? count : -1 - count;
 }
 int tester_battery(const u8 *p, unsigned n)
