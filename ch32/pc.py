@@ -192,7 +192,8 @@ class Page:
                 d.rectangle((84, 156, 283, 231), col(0x7FFF)); d.line((44, 227, 83, 227), blue, 5); d.ellipse((22, 219, 46, 233), col(0x7FFF))
                 for r in range(2):
                     for i in range(7): x = (96 if i < 3 else 100) + 24 * i; d.rectangle((x, 163 + 31 * r, x + 20, 192 + 31 * r), None, blue)
-            if code == 4: wires(44, 164); d.rectangle((m - 44, 150, m + 43, 180), 0, green, 3)
+            if code == 4:
+                for k in (0, 2) if pair == 4 else (pair,): wires(44, 164, k); m = {0: 88, 2: 232}.get(k, 160); d.rectangle((m - 44, 150, m + 43, 180), 0, green, 3)           # 4: a trimmer
             if code == 12 and pair == 10: wires(7, 149, 1); [d.rectangle(r, green) for r in ((153, 135, 159, 165), (162, 138, 168, 161), (139, 140, 147, 141), (142, 137, 143, 145))]         # a battery, plus in socket 1
             if code == 5: wires(8, 164); d.rectangle((m - 10, 144, m - 7, 186), green); d.rectangle((m + 6, 144, m + 9, 186), green)
             if code == 6:

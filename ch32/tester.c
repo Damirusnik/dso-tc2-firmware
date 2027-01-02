@@ -59,7 +59,10 @@ static void wires(int half, int y)
 static void symbol(int code)
 {
     int m = middle();
-    if (code == PG_RESISTOR) { wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN); }
+    if (code == PG_RESISTOR) for (int k = 0, two = pair == 4; k <= two; k++) {         /* 4: two of them with socket 2 in the middle, a trimmer */
+        if (two) pair = 2 * k, m = middle();
+        wires(44, 164); for (int i = 0; i < 3; i++) frame(m - 44 + i, 150 + i, m + 43 - i, 180 - i, GREEN);
+    }
     if (code == PG_CELL && pair == 10) {           /* plus in socket 1, minus in 3; the other ways round are not known yet */
         pair = 1; wires(7, 149); box(153, 135, 159, 165, GREEN); box(162, 138, 168, 161, GREEN); box(139, 140, 147, 141, GREEN); box(142, 137, 143, 145, GREEN);
     }
@@ -114,7 +117,7 @@ int tester_page(int code, const u8 *p, unsigned n)
         box(0, 0, W - 1, 39, TITLE); box(0, 40, W - 1, H - 1, DARK);
         pair = n - at == 2 ? p[at] : 1; if (code <= PG_FAIL) sockets(); else symbol(code);
         shown = code;
-        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10)) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
+        if (!(0x18FE >> code & 1) || (code == PG_CELL && p[n - 2] != 10) || (code >= PG_RESISTOR && code <= PG_INDUCTOR && p[n - 2] > 2 && !(code == PG_RESISTOR && p[n - 2] == 4))) unknown = code << 8 | p[n - 2];         /* 1 to 7, 11 and 12 are known */
     } else if (tab >= 0) {                                                           /* settings, functions, explanation, about */
         if (shown != 32 + tab || tab == 1) { box(0, 0, W - 1, H - 1, DARK); tabs(tab); if (tab == 1) rounded(188, 56, 300, 232, PANEL_, 0); }
         if (tab == 0) { frame(154, 163, 257, 179, OUTLINE); frame(154, 196, 257, 212, OUTLINE); }
