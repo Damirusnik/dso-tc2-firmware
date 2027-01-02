@@ -72,7 +72,7 @@ static void symbol(int code)
         if (two) pair = 2 * k, m = middle();
         wires(44, 164); body(m - 44, 150, m + 43, 180);
     }
-    if (code == PG_CELL && (pair < 3 || (pair > 8 && pair < 12))) {          /* 0 to 2: plus on the left, 9 to 11: on the right (11 by analogy, not seen) */
+    if (code == PG_CELL && (pair < 3 || (pair > 8 && pair < 12))) {          /* 0 to 2: plus on the left, 9 to 11: on the right */
         static const signed char bar[4][4] = { { -7, 5, -1, 35 }, { 2, 8, 8, 31 }, { -21, 10, -13, 11 }, { -18, 7, -17, 15 } };
         int r = pair > 8; if (r) pair -= 9;
         m = middle(); wires(7, 149);

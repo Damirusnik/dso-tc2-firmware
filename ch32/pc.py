@@ -197,7 +197,7 @@ class Page:
                 [d.rectangle(r, green) for r in ((x - 55, 222, x - 45, 224), (x + 44, 222, x + 55, 224))]
             elif code == 4:
                 for k in (0, 2) if pair == 4 else (pair,): wires(44, 164, k); m = {0: 88, 2: 232}.get(k, 160); d.rectangle((m - 44, 150, m + 43, 180), 0, green, 3)           # 4: a trimmer
-            if code == 12 and pair in (0, 1, 2, 9, 10, 11):                                       # a battery: plus on the left, from 9 on the right (11 by analogy)
+            if code == 12 and pair in (0, 1, 2, 9, 10, 11):                                       # a battery: plus on the left, from 9 on the right
                 r, k = pair > 8, pair % 9; m = (88, 160, 232)[k]; wires(7, 149, k)
                 for a, y, b, e in ((-7, 135, -1, 165), (2, 138, 8, 161), (-21, 140, -13, 141), (-18, 137, -17, 145)): d.rectangle((m - b, y, m - a, e) if r else (m + a, y, m + b, e), green)
             if code == 5: wires(8, 164); d.rectangle((m - 10, 144, m - 7, 186), green); d.rectangle((m + 6, 144, m + 9, 186), green)
